@@ -283,7 +283,7 @@ def main() -> None:
     prefix, gnn_layer = resolve_submodule_prefix_and_layers(model_obj, sd, args.stage, args.gnn_layer)
     print(f"[{args.name}] stage={args.stage}, prefix='{prefix}', gnn_layer={gnn_layer}")
 
-    # 1. 提取嵌入并按 Model.py::LightGCN_sp.forward 应用 emb_mask2_fixed
+    # 提取嵌入并按 Model.py::LightGCN_sp.forward 应用 emb_mask2_fixed
     u_emb = sd[f"{prefix}uEmbeds"].detach().cpu().float().numpy()
     i_emb = sd[f"{prefix}iEmbeds"].detach().cpu().float().numpy()
     all_emb = np.vstack([u_emb, i_emb])
@@ -294,7 +294,7 @@ def main() -> None:
     n_i = i_emb.shape[0]
     u_emb, i_emb = all_emb[:n_u], all_emb[n_u:]
 
-    # 2. 构建基础稀疏图拓扑并校验 csr_val 严格一致
+    # 构建基础稀疏图拓扑并校验 csr_val 严格一致
     if args.stage == "mid_teacher":
         if not args.aug_adj:
             raise ValueError("导出 Stage 2 mid_teacher 必须传入 --aug-adj 指向 Datasets/sparse_ml20m/closure_adj_*.npz")

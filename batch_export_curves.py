@@ -83,10 +83,7 @@ def run_export_one(
     dtype: str,
     export_mobile: bool,
     verify: bool,
-    residual: bool,
-    bipartite_half: bool,
     skip_existing: bool,
-    extra_args: List[str],
     aug_adj: Optional[str] = None,
 ) -> bool:
     """调用 export_sparse.py 导出单个检查点"""
@@ -99,27 +96,24 @@ def run_export_one(
         sys.executable,
         "export_sparse.py",
         "--ckpt", str(ckpt),
-        "--trn-mat", trn_mat,
         "--out-dir", str(out_root),
         "--name", name,
         "--stage", stage,
         "--gnn-layer", str(gnn_layer),
         "--dtype", dtype,
     ]
-    if stage == "mid_teacher" and aug_adj:
+    if stage == "mid_teacher":
+        if not aug_adj:
+            print(f"[Warn] {name} 为 mid_teacher 但未提供 --mid-adj，已跳过")
+            return False
         cmd.extend(["--aug-adj", aug_adj])
     else:
-        cmd.extend(["--trn_mat", trn_mat])
+        cmd.extend(["--trn-mat", trn_mat])
 
     if export_mobile:
         cmd.append("--export-mobile")
     if verify:
         cmd.append("--verify")
-    if residual:
-        cmd.append("--residual")
-    if bipartite_half:
-        cmd.append("--bipartite-half")
-    cmd.extend(extra_args)
 
     print(f"\n>>> Exporting [{name}] from {ckpt.name}")
     res = subprocess.run(cmd)
@@ -228,6 +222,7 @@ def link_online_models(out_root: Path, online_root: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="批量导出 LightGNN v1/v2 全套 PRN 曲线模型")
     parser.add_argument("--trn-mat", type=str, required=True, help="trnMat.pkl 路径")
+    parser.add_argument("--mid-adj", type=str, default=None, help="Stage 2 增强图 closure_adj_*.npz 路径")
     parser.add_argument("--teacher-ckpt", type=str, default=None, help="Stage 1 Teacher .mod 路径")
     parser.add_argument("--mid-ckpt", type=str, default=None, help="Stage 2 Mid-Teacher .mod 路径")
     parser.add_argument("--v1-dir", type=str, required=True, help="v1_no_ureg 目录")
@@ -237,33 +232,14 @@ def main() -> None:
     parser.add_argument("--out-root", type=str, default="./exported_models_curve", help="全套曲线模型导出根目录")
     parser.add_argument("--online-root", type=str, default="./exported_models_online", help="线上精选模型软链接目录")
     parser.add_argument("--dtype", type=str, default="both", choices=["fp32", "fp16", "both"])
-    parser.add_argument("--residual", action="store_true", help="透传 --residual 给 export_sparse.py")
-    parser.add_argument("--bipartite-half", action="store_true", help="透传 --bipartite-half")
-    parser.add_argument("--verify-core-only", action="store_true", default=True, help="仅对核心模型跑 --verify 节省时间")
-    parser.add_argument("--verify-all", action="store_true", help="所有 26 个模型均运行 --verify")
+    parser.add_argument("--verify-all", action="store_true", help="所有模型均运行 --verify（默认仅校验线上核心模型）")
     parser.add_argument("--skip-existing", action="store_true", help="跳过已导出的模型（断点续跑）")
     parser.add_argument("--teacher-recall", type=float, default=0.1396)
     parser.add_argument("--mid-recall", type=float, default=0.1473)
-    # 若 --inspect 发现自定义键名，可一次性透传给所有导出任务
-    parser.add_argument("--u-key", type=str, default=None)
-    parser.add_argument("--i-key", type=str, default=None)
-    parser.add_argument("--weight-key", type=str, default=None)
-    parser.add_argument("--mask-key", type=str, default=None)
-    parser.add_argument("--mid-adj", type=str, default=None, help="Stage 2 增强图closure_adj_*.npz路径")
     args = parser.parse_args()
 
     out_root = Path(args.out_root)
     out_root.mkdir(parents=True, exist_ok=True)
-
-    extra_args: List[str] = []
-    for flag, val in [
-        ("--u-key", args.u_key),
-        ("--i-key", args.i_key),
-        ("--weight-key", args.weight_key),
-        ("--mask-key", args.mask_key),
-    ]:
-        if val:
-            extra_args.extend([flag, val])
 
     tasks: List[Tuple[str, Path, str, int]] = []
     if args.teacher_ckpt:
@@ -290,12 +266,10 @@ def main() -> None:
             stage=stage,
             gnn_layer=layer,
             dtype=args.dtype,
-            export_mobile=is_core,  # 仅对线上/端侧核心模型生成手机端资产，节省磁盘
+            export_mobile=is_core,
             verify=(args.verify_all or is_core),
-            residual=args.residual,
-            bipartite_half=args.bipartite_half,
             skip_existing=args.skip_existing,
-            extra_args=extra_args,
+            aug_adj=args.mid_adj if stage == "mid_teacher" else None,
         )
 
     build_pareto_json(out_root, args.v1_csv, args.v2_csv, args.teacher_recall, args.mid_recall)
