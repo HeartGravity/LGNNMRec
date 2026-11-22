@@ -1,0 +1,27 @@
+# ==============================================================================
+# LightGNN Environment Requirements for AutoDL Instance
+# Instance Spec: Python 3.12 | PyTorch 2.5.1 | CUDA 12.4 | RTX 4090 (24GB)
+# Usage: pip install -r requirements.txt
+# ==============================================================================
+
+# Prebuilt PyG wheel index for PyTorch 2.5.x + CUDA 12.4 (avoids slow C++ compilation)
+--find-links https://data.pyg.org/whl/torch-2.5.0+cu124.html
+
+# Note: torch==2.5.1+cu124 is already pre-installed in your AutoDL base image.
+# Keep it commented out to prevent pip from accidentally overwriting it with CPU torch.
+# torch==2.5.1
+
+# Core sparse graph operators required by DataHandler.py & Model.py
+torch-scatter>=2.1.2
+torch-sparse>=0.6.18
+
+# Scientific computing & sparse matrix processing
+# Pin numpy < 2.0.0 for full compatibility with PyTorch 2.5 sparse extensions & SciPy
+numpy>=1.26.0,<2.0.0
+scipy>=1.11.4
+
+# Dataset preprocessing & utilities (for ml-20m conversion and Main.py)
+pandas>=2.1.0
+scikit-learn>=1.3.2
+setproctitle>=1.3.3
+tqdm>=4.66.1
