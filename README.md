@@ -1,3 +1,11 @@
+### 有关项目的资源
+
+本项目使用的原始数据集movielens-20m可以从movielens官方网站处下载，另外实验使用的经过处理后的数据集以及训练后导出的模型资源可以从以下链接获取
+
+- 原始数据集：https://files.grouplens.org/datasets/movielens/
+- 处理后数据集：https://drive.google.com/drive/folders/1GebeGdgMdtcgzshNHrNKFgxVggMLMDjw?usp=sharing
+- 导出模型（包含最终的教师、中间增强教师、剪枝后的学生模型）：https://drive.google.com/drive/folders/1XTfdk0suX2wpgnsohV2smGoAQrtt1oe6?usp=sharing
+
 ## 🙏 致谢 (Acknowledgements)
 
 本项目的工作基于并深受以下开源项目和学术论文的启发。特别感谢香港大学 (HKUDS) 研究团队开源的 [LightGNN](https://github.com/HKUDS/LightGNN) 代码库，为本项目提供了坚实的代码基础和理论指导。

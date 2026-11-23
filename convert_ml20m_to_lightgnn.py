@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Convert preprocessed MovieLens-20M (.npz + manifest.json from LightGCN's movielens.py)
 into LightGNN's sparse matrix format (trnMat.pkl, tstMat.pkl), with multi-stage
