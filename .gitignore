@@ -2,3 +2,7 @@
 Datasets
 logs
 outModels
+.env
+ori_data
+db/__pycache__/
+db/.cache/
