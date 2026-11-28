@@ -14,6 +14,8 @@ import numpy as np
 import scipy.sparse as sp
 import torch
 
+from backend.inference.sparse import sparse_propagate_scipy, unpack_compact_csr_to_dense
+
 
 def safe_torch_load(path: str, map_location: str = "cpu") -> Any:
     original_argv = sys.argv
@@ -135,21 +137,6 @@ def pack_dense_to_compact_csr(mat: np.ndarray, val_dtype: np.dtype) -> Dict[str,
     }
 
 
-def unpack_compact_csr_to_dense(
-    shape: Tuple[int, int],
-    indptr: np.ndarray,
-    indices: np.ndarray,
-    data: np.ndarray,
-    out_dtype: np.dtype = np.float32,
-) -> np.ndarray:
-    n_rows, n_cols = int(shape[0]), int(shape[1])
-    out = np.zeros((n_rows, n_cols), dtype=out_dtype)
-    counts = np.diff(indptr)
-    rows = np.repeat(np.arange(n_rows, dtype=np.int32), counts)
-    out[rows, indices.astype(np.int32)] = data.astype(out_dtype)
-    return out
-
-
 def pack_adj_to_compact_csr(adj_csr: sp.csr_matrix, val_dtype: np.dtype) -> Dict[str, np.ndarray]:
     adj_csr.eliminate_zeros()
     adj_csr.sort_indices()
@@ -167,30 +154,6 @@ def quantize_per_row_int8(mat: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     scales = np.where(max_abs > 1e-8, max_abs / 127.0, 1.0).astype(np.float16)
     q = np.clip(np.round(mat / scales.astype(np.float32)), -127, 127).astype(np.int8)
     return q, scales.ravel()
-
-
-def sparse_propagate_scipy(
-    u_emb: np.ndarray,
-    i_emb: np.ndarray,
-    adj_csr: sp.csr_matrix,
-    n_layers: int,
-    residual: bool = False,
-    agg: str = "sum",
-    bipartite_half: bool = False,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """严格对齐 Model.py::LightGCN / LightGCN_sp 的 L 层传播逻辑（默认 residual=False, agg='sum'）"""
-    n_u = u_emb.shape[0]
-    e = np.vstack([u_emb, i_emb]).astype(np.float32)
-    acc = e.copy()
-    for _ in range(n_layers):
-        ne = adj_csr.dot(e)
-        if residual:
-            ne = ne + e
-        e = ne
-        acc += e
-    if agg == "mean":
-        acc /= (n_layers + 1)
-    return acc[:n_u], acc[n_u:]
 
 
 def verify_export_parity(

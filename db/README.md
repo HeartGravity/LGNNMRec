@@ -1,9 +1,9 @@
 # LightGNN 数据导入
 
-在 LightGNN 项目根目录运行。目标数据库需要已应用 `db/movielens_schema_v2.sql`，导入使用根目录 `.env` 中的 PostgreSQL 管理账号。可选的 `POSTGRES_HOST` 和 `POSTGRES_PORT` 默认是 `127.0.0.1` 和 `5432`。环境变量优先于 `.env`，每个命令也接受 `--env-file`。
+在已激活所需 Python 环境的 Windows 命令提示符（`cmd.exe`）中进入 LightGNN 项目根目录。目标数据库需要已应用 `db/movielens_schema_v2.sql`，导入使用根目录 `.env` 中的 PostgreSQL 管理账号。可选的 `POSTGRES_HOST` 和 `POSTGRES_PORT` 默认是 `127.0.0.1` 和 `5432`。环境变量优先于 `.env`，每个命令也接受 `--env-file`。
 
-```powershell
-python -m pip install -r db/requirements.txt
+```bat
+python -m pip install -r db\requirements.txt
 python -m db.import_all --check-only
 python -m db.import_all
 ```
@@ -18,15 +18,15 @@ python -m db.import_all
 
 ## 扩展电影元数据
 
-先导入电影基础目录。如已有提前生成的 `results.json`，可以离线导入。默认将其中的 TMDB 结果按 `zh-CN` 保存。如报告使用英文请求，附加 `--results-language en-US`。
+先导入电影基础目录。如已有提前生成的 `results.json`，可以离线导入。将下例中的路径替换为实际文件路径。默认将其中的 TMDB 结果按 `zh-CN` 保存。如报告使用英文请求，附加 `--results-language en-US`。
 
-```powershell
-python -m db.import_metadata --results-json 'D:xxx\results.json'
+```bat
+python -m db.import_metadata --results-json "D:\path\to\results.json"
 ```
 
 在线补全从 `.env` 读取 `TMDB_READ_ACCESS_TOKEN` 或 `TMDB_API_KEY`，以及 `OMDB_API_KEY`。默认使用已配置的两个来源。可以先补 100 部高热度的模型内电影，再扩大到全目录。
 
-```powershell
+```bat
 python -m db.import_metadata --fetch --scope model --limit 100
 python -m db.import_metadata --fetch --scope all
 ```

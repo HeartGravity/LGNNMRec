@@ -6,6 +6,12 @@
 - 处理后数据集：https://drive.google.com/drive/folders/1GebeGdgMdtcgzshNHrNKFgxVggMLMDjw?usp=sharing
 - 导出模型（包含最终的教师、中间增强教师、剪枝后的学生模型）：https://drive.google.com/drive/folders/1XTfdk0suX2wpgnsohV2smGoAQrtt1oe6?usp=sharing
 
+## Windows 后端开发
+
+项目文档中的 Windows 命令统一使用命令提示符（`cmd.exe`）。
+
+电影门户提供注册登录、访客会话、电影查询、浏览历史、Persona 交互和多模型 Top-N 推荐。启动命令和接口说明见 [FastAPI 后端](./backend/README.md)。
+
 ## 🙏 致谢 (Acknowledgements)
 
 本项目的工作基于并深受以下开源项目和学术论文的启发。特别感谢香港大学 (HKUDS) 研究团队开源的 [LightGNN](https://github.com/HKUDS/LightGNN) 代码库，为本项目提供了坚实的代码基础和理论指导。

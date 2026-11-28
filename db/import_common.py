@@ -28,14 +28,20 @@ def settings(path):
     return {**{key: value for key, value in local.items() if value is not None}, **os.environ}
 
 
+def connection_options(config):
+    return {
+        'host': config.get('POSTGRES_HOST', '127.0.0.1'),
+        'port': config.get('POSTGRES_PORT', '5432'),
+        'dbname': config.get('POSTGRES_DB', 'lightgnn'),
+        'user': config.get('POSTGRES_USER', 'lightgnn'),
+        'password': config.get('POSTGRES_PASSWORD'),
+        'connect_timeout': 10,
+    }
+
+
 def connect(config, *, autocommit=False):
     return psycopg.connect(
-        host=config.get('POSTGRES_HOST', '127.0.0.1'),
-        port=config.get('POSTGRES_PORT', '5432'),
-        dbname=config.get('POSTGRES_DB', 'lightgnn'),
-        user=config.get('POSTGRES_USER', 'lightgnn'),
-        password=config.get('POSTGRES_PASSWORD'),
-        connect_timeout=10,
+        **connection_options(config),
         application_name='lightgnn-import',
         autocommit=autocommit,
     )

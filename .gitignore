@@ -6,3 +6,4 @@ outModels
 ori_data
 db/__pycache__/
 db/.cache/
+backend/**/__pycache__/

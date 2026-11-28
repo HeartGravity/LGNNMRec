@@ -1,0 +1,83 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from .common import InputModel, Page
+from .movies import MovieSummary
+
+
+Split = Literal["train", "valid", "test", "unassigned"]
+ALLOWED_RATINGS = {Decimal(step) / 2 for step in range(1, 11)}
+
+
+class ViewCreate(InputModel):
+    dwell_seconds: int | None = Field(default=None, ge=0, le=2_147_483_647)
+
+
+class MovieView(BaseModel):
+    view_id: int
+    movie_id: int
+    persona_app_user_id: int | None
+    viewed_at: datetime
+    dwell_seconds: int | None
+
+
+class ViewHistoryItem(MovieView):
+    movie: MovieSummary
+
+
+class PreferenceWrite(InputModel):
+    rating: Decimal | None = Field(
+        default=None, ge=Decimal("0.5"), le=Decimal("5"), multiple_of=Decimal("0.5")
+    )
+    is_favorite: bool = False
+    is_disliked: bool = False
+    watched: bool = False
+    is_hidden: bool = False
+
+    @field_validator("rating")
+    @classmethod
+    def validate_rating(cls, rating: Decimal | None) -> Decimal | None:
+        # Compare exact values so decimal-context rounding cannot admit a near match.
+        if rating is not None and rating not in ALLOWED_RATINGS:
+            raise ValueError("Rating must be between 0.5 and 5.0 in half-point increments")
+        return rating
+
+    @model_validator(mode="after")
+    def validate_feedback(self):
+        if self.is_favorite and self.is_disliked:
+            raise ValueError("A movie cannot be both a favorite and disliked")
+        return self
+
+
+class Preference(BaseModel):
+    movie_id: int
+    rating: float | None = None
+    is_favorite: bool = False
+    is_disliked: bool = False
+    watched_at: datetime | None = None
+    is_hidden: bool = False
+    updated_at: datetime | None = None
+
+
+class InteractionHistoryItem(BaseModel):
+    movie: MovieSummary
+    rating: float | None
+    activity_at: datetime
+    watched_at: datetime | None
+    is_favorite: bool
+    is_disliked: bool
+
+
+class DatasetRating(BaseModel):
+    movie: MovieSummary
+    rating: float
+    rated_at: datetime
+    model_split: Literal["train", "valid", "test"] | None
+
+
+class DatasetHistory(Page[DatasetRating]):
+    user_id: int
+    user_idx: int | None
