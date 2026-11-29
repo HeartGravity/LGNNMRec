@@ -59,7 +59,108 @@
 | `--topRange`                   | `int`        | 预测层蒸馏随机采样的user-item数量 | 100000      |
 | `--train_2nd_best_gap`         | `float`      | 次优edge模型允许低于最优的比例    | 0.99        |
 
-### 阶段一
+### 阶段一：初始教师模型的训练使用的参数
+
+| 参数名             | 参数类型 | 参数说明                       | 默认值 |
+| ------------------ | -------- | ------------------------------ | ------ |
+| `--epoch_tea`      | `int`    | 教师模型训练总轮数             | 600    |
+| `--load_model_tea` | `str`    | 断点续训加载的教师模型路径前缀 | None   |
+| `--load_his_tea`   | `str`    | 断点续训加载的训练记录前缀     | None   |
+| `--adj_aug`        | `bool`   | 是否构建/加载高阶加强图        | True   |
+
+第一阶段的训练主要是对初始的教师模型的训练，base模型使用的是LIghtGCN模型，代码入口为`pretrainTeacher.py`，这里的`--adj_aug`参数是和后面阶段二三有关的参数，由于该参数的默认值为`True`，而在第一阶段教师模型的训练中不需要使用增强的高阶图增强训练，所以训练命令中需要显式的包含`--adj_aug=False`，考虑到使用数据集的规模，综合考量了训练速度和模型表现，训练时使用的参数组合如下，命令需要在训练的根目录下运行。可以在此基础上继续探索调优：
+
+```bash
+nohup python -u pretrainTeacher.py \
+    --gpu 0 \
+    --dataset ml-20m \
+    --adj_aug False \
+    --epoch_tea 400 \
+    --tstEpoch 10 \
+    --batch 16384 \
+    --tstBat 1024 \
+    --lr 0.0005 \
+    --reg 1e-8 \
+    --latdim 128 \
+    --gnn_layer 6 \
+    --topk 20 \
+    --model_save_path ./outModels/ml20m/teacher/tea_dim128_ly6_lr5e-4_reg1e-8 \
+    --his_save_path ./outModels/ml20m/teacher/tea_dim128_ly6_lr5e-4_reg1e-8 \
+    > ./logs/teacher_ml20m_ly6_lr5e-4_reg1e-8.log 2>&1 &
+```
+
+该命令会将训练的过程情况输入到log文件中，方便训练结束之后查看，如果想在训练过程中实时查看可以直接使用python命令启动训练，或者选择输入日志的方式并使用下面的命令查看：
+
+```bash
+tail -f ./logs/teacher_ml20m_ly6_lr5e-4_reg1e-8.log
+```
+
+对于训练得到的his文件，可以直接简单使用python命令查看，结果会以测评轮次、训练损失、Recall@20、NDCG@20显示。
+
+```bash
+python -c "
+import pickle
+m = pickle.load(open('./outModels/ml20m/teacher/tea_dim128_ly6_lr5e-4_reg1e-8.his', 'rb'))
+for idx, (r, n, l) in enumerate(zip(m['TestRecall'], m['TestNDCG'], m['TrainLoss'])):
+    print(f'Eval #{idx}: TrainLoss={l:.4f} | TestRecall={r:.4f} | TestNDCG={n:.4f}')
+"
+```
+
+### 阶段二：中间增强教师模型训练专用参数
+
+| 参数名                 | 参数类型 | 参数说明                           | 默认值 |
+| ---------------------- | -------- | ---------------------------------- | ------ |
+| `--train_middle_model` | `bool`   | 是否开启中间教师模型的训练         | False  |
+| `--teacher_model`      | `str`    | 加载的阶段一训练的教师模型路径     | None   |
+| `-adj_aug`             | `bool`   | 是否构造/加载高阶增强图            | True   |
+| `--adj_aug_layer`      | `int`    | 高阶图增强的跳数，设置为1时表示2跳 | 1      |
+
+阶段二中对阶段一的教师模型进行蒸馏，同时引入了增强图的信息，在原有教师模型使用的训练数据基础上引入了更多的信息，这里相比原仓库删掉了有关增强边的抽样参数，在`DataHandler.py`中统一采用了每个节点Top-100的分块截断。示例的训练命令如下，可以在此基础上进行调整：
+
+```bash
+nohup python -u Main.py \
+    --gpu=0 \
+    --dataset='ml-20m' \
+    --mask_epoch=150 \
+    --batch=16384 \
+    --tstEpoch=5 \
+    --lr=2e-4 \
+    --reg=1e-8 \
+    --ereg=1e-9 \
+    --latdim=128 \
+    --gnn_layer=4 \
+    --adj_aug=True \
+    --adj_aug_layer=1 \
+    --cdreg=1e-2 \
+    --softreg=1.0 \
+    --tempsoft=0.03 \
+    --teacher_model=./outModels/ml20m/teacher/tea_dim128_ly6_lr5e-4_reg1e-8.mod \
+    --model_save_path=./outModels/ml20m/stage2_ereg1e-9/mid_tea_ckpts \
+    --his_save_path=./outModels/ml20m/stage2_ereg1e-9/mid_tea_his \
+    --distill_from_teacher_model=True \
+    --train_middle_model=True > ./logs/ml20m/stage2_mid_tea_ereg1e-9.log 2>&1 &
+```
+
+### 阶段三：剪枝学生模型训练专用参数
+
+| 参数名                         | 参数类型 | 参数说明                               | 默认值 |
+| ------------------------------ | -------- | -------------------------------------- | ------ |
+| `--middle_teacher_model`       | `str`    | 阶段二训练的中间增强教师模型文件路径   | None   |
+| `--train_stu_from_break_point` | `bool`   | 是否从指定剪枝断点续训学生模型         | False  |
+| `--break_point`                | `str`    | 指定的断点续训的学生模型文件路径       | None   |
+| `--PRUNING_START`              | `int`    | 迭代剪枝的起始PRN轮次（从0开始）       | 1      |
+| `--PRUNING_END`                | `int`    | 迭代剪枝的结束PRN轮次                  | 13     |
+| `--pruning_percent_adj`        | `float`  | 单轮迭代中交互图边的剪枝比例           | 0.05   |
+| `--pruning_percent_emb`        | `float`  | 单轮迭代中embedding的剪枝比例          | 0.2    |
+| `--prune_warmup_epoch`（新增） | `int`    | 更新最优指标并触发剪枝掩码的最小epoch  | 8      |
+| `esc_train_prn_run`            | `int`    | 跳过指定PRN轮次的训练                  | -1     |
+| `--use_dynamic_epoch`（新增）  | `bool`   | 是否按照PRN轮次动态调整epoch           | False  |
+| `--lr_list`（新增）            | `list`   | 各轮次学习率，默认[0, 80, ..., 140]    | 见说明 |
+| `--keep_adj_weights2next_prn`  | `bool`   | 是否将本轮学习的边权延续到下一剪枝轮次 | False  |
+| `--use_adj_random_pruning`     | `bool`   | 是否用随机丢弃代替可学习边剪枝（消融） | False  |
+| `--use_emb_random_pruning`     | `bool`   | 是否用随机丢弃代替可学习embedding剪枝  | False  |
+| `--use_mTea2drop_edges`        | `bool`   | 边剪枝决策时是否使用中间教师的emb预测  | True   |
+|                                |          |                                        |        |
 
 
 
