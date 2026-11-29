@@ -7,15 +7,16 @@ FastAPI 服务使用 PostgreSQL 16 中的 MovieLens-20M 目录、扩展元数据
 | 目录或文件 | 职责 |
 | --- | --- |
 | `main.py` | 应用入口、启动预热、路由注册和异常响应 |
-| `api/` | 账号、电影、历史、模型和推荐接口 |
+| `api/` | 账号、电影、历史、模型、推荐和测评接口 |
 | `core/` | 数据库连接池、会话鉴权和模型初始化 |
 | `schemas/` | 按接口分组的请求校验和响应结构 |
-| `repositories/` | 电影展示、模型登记和数据集索引的共享查询 |
-| `inference/` | FP16 模型加载、稀疏传播、模型缓存和 Top-N 排序 |
+| `repositories/` | 电影展示、模型登记、数据集索引和测评日志查询 |
+| `inference/` | FP16 模型加载、稀疏传播、模型缓存、Top-N 排序和图检查 |
+| `evaluation/` | 评测数据集、排名指标、Windows CPU 基准和离线测评命令 |
 
 ## 在 Windows 启动
 
-在 Windows 命令提示符（`cmd.exe`）中进入项目根目录。将下例中的 `<conda_name>` 换成实际的 Conda 环境名。已有数据的数据库只需应用会话迁移。新数据库先按 [建库与导入说明](../db/README.md) 完成阶段二。
+在 Windows 命令提示符（`cmd.exe`）中进入项目根目录。将下例中的 `<conda_name>` 换成实际的 Conda 环境名。已有数据的数据库可直接应用会话和测评日志权限脚本。新数据库先按 [建库与导入说明](../db/README.md) 完成阶段二。
 
 ```bat
 set "LIGHTGNN_CONDA_ENV=<conda_name>"
@@ -23,6 +24,7 @@ conda run -n "%LIGHTGNN_CONDA_ENV%" python -m pip install -r backend\requirement
 docker compose up -d --wait postgres
 
 docker compose exec -T postgres sh -c "PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB exec psql -X -v ON_ERROR_STOP=1 -f -" < db\migrations\001_app_sessions.sql
+docker compose exec -T postgres sh -c "PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB exec psql -X -v ON_ERROR_STOP=1 -f -" < db\migrations\002_benchmark_read.sql
 
 conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
@@ -59,6 +61,34 @@ curl.exe "http://127.0.0.1:8000/api/v1/recommendations/dataset?user_idx=0&top_k=
 
 模型被禁用时，显式选择或加载返回 `409`。默认模型或已登记的模型资产不可用时，相关推理请求返回 `503`，可在服务日志查看校验结果。
 
+## 结果展示与测评
+
+`/evaluation/compare` 为同一个 MovieLens 用户返回多个模型的 Top-N 电影卡片、逐条命中、题材计数、Recall/NDCG@20/40 和列表 Jaccard。默认对比教师与当前启用的默认模型，可重复传入 `model_key` 选择 2 到 4 个在线模型。Recall 和 NDCG 固定在 20 和 40 截断。Jaccard 使用本次展示的 Top-N 列表。多题材电影分别计入各题材，缺少对应切分标签的用户返回空值指标。
+
+`/evaluation/explanation` 读取模型实际导出的 FP16 图权重和初始嵌入。图数据展示用户近期训练电影与其双向权重，任意方向的权重非零即标为保留。嵌入数据包含该用户及前几部推荐电影的原始维度值和非零项数，可用于绘制热力图。
+
+`/evaluation/models` 提供模型包体、CSR 中保留的嵌入项和边数、理论 SpMM FLOPs 和测评结果。聚合指标来自同一次报告，默认优先选择该切分下最近的全量运行。用 `/evaluation/runs` 获取运行 ID 后，可用 `run_id` 选择指定报告。模型资产或数据集指纹更新后，旧报告的测评指标会显示为空值。
+
+```bat
+curl.exe "http://127.0.0.1:8000/api/v1/evaluation/models"
+curl.exe "http://127.0.0.1:8000/api/v1/evaluation/runs?split=valid"
+curl.exe "http://127.0.0.1:8000/api/v1/evaluation/compare?user_idx=0&top_k=20&model_key=00_teacher_l6&model_key=v2_prn11"
+curl.exe "http://127.0.0.1:8000/api/v1/evaluation/explanation?user_idx=0&model_key=v2_prn11"
+```
+
+### 离线测评
+
+在启动步骤中设置环境名后，从项目根目录执行。第一条对两个模型做固定随机抽样，可用于检查资产和评测流程。第二条对指定的六个模型做全量留出评测，并在所有模型完成后将同一批结果写入现有的 `lightgnn.benchmark_logs`。省略 `--models` 时测评所有在线启用的模型。
+
+```bat
+conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evaluation.run --split valid --models 00_teacher_l6 v2_prn11 --sample-users 256 --dry-run
+conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evaluation.run --split valid --models 00_teacher_l6 01_mid_teacher_l4 v2_prn05 v2_prn10 v2_prn11 v2_prn12
+```
+
+- PostgreSQL 的 `valid` 对应 `valMat.pkl`，用于锁定权重后的回顾性留出评测。`test` 对应训练时的 `tstMat.pkl`，用于查看选模口径的结果。模型登记里已有的 `checkpoint_selection_at_20` 也使用 `tstMat.pkl`。
+- 所有模型使用同一批有目标交互的 MovieLens 用户，过滤各自训练集中已交互电影，从完整模型目录排名。按用户计算 Recall 和 NDCG 后取均值。精确同分使用 `item_idx` 升序打破平局。离线精度使用批量 FP32 内积，交互对比使用单用户在线打分。
+- 报告记录 FP16 文件 SHA-256、数据集与用户评测输入指纹、覆盖范围、设备和运行参数。`ranking` 为预热后单用户 Top-20 的纯计算 P50/P95。冷启动耗时包括文件校验解包和全图传播，峰值 RSS 在独立模型进程启动预热后读取。内存和包体以 MiB 计。
+
 ## 接口
 
 业务接口统一使用 `/api/v1` 前缀。
@@ -80,6 +110,9 @@ curl.exe "http://127.0.0.1:8000/api/v1/recommendations/dataset?user_idx=0&top_k=
 | `POST /models/{model_key}/load` | 加载并预热指定的在线模型 |
 | `GET /recommendations/dataset` | 按 MovieLens `user_id` 或 `user_idx` 获取推荐，二者选一 |
 | `GET /me/recommendations` | 为当前账号、访客或已切换的 Persona 获取推荐 |
+| `GET /evaluation/models` · `GET /evaluation/runs` | 测评看板数据和离线运行记录 |
+| `GET /evaluation/compare` | 查看同一用户的模型排名、命中和推荐重合度 |
+| `GET /evaluation/explanation` | 查看训练交互的图权重及用户和电影的初始嵌入 |
 
 - 电影搜索参数 `q` 匹配展示标题、原语标题和 MovieLens 标题，支持与 `genre`、`year`、`model_only` 一起使用。`sort` 支持 `popular`、`newest`、`title` 和 `movie_id`。默认热度取自训练数据预聚合。
 - 分页参数为 `page` 和 `page_size`，默认 `1` 和 `20`，每页最多 `100` 条。响应包含 `items`、`page`、`page_size` 和 `total`。电影详情和交互路径使用原始 `movie_id`，`item_idx` 是供模型使用的下标，可能为空。

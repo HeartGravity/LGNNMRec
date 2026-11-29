@@ -486,6 +486,10 @@ GRANT SELECT ON lightgnn.movielens_users, lightgnn.movies, lightgnn.ratings,
 GRANT SELECT, INSERT, UPDATE, DELETE ON lightgnn.app_users, lightgnn.app_movie_views,
     lightgnn.app_movie_preferences TO lightgnn_app;
 GRANT INSERT ON lightgnn.benchmark_logs TO lightgnn_app;
+GRANT SELECT (
+    log_id, source, model_key, device_name, cold_load_ms,
+    inference_latency_ms, peak_rss_mb, top20_jaccard, payload, created_at
+) ON lightgnn.benchmark_logs TO lightgnn_app;
 GRANT EXECUTE ON FUNCTION lightgnn.persona_movie_history(bigint, bigint) TO lightgnn_app;
 
 COMMIT;

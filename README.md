@@ -10,7 +10,7 @@
 
 项目文档中的 Windows 命令统一使用命令提示符（`cmd.exe`）。
 
-电影门户提供注册登录、访客会话、电影查询、浏览历史、Persona 交互和多模型 Top-N 推荐。启动命令和接口说明见 [FastAPI 后端](./backend/README.md)。
+电影门户提供注册登录、访客会话、电影查询、浏览历史、Persona 交互和多模型 Top-N 推荐。后端还提供推荐对比、图解释和离线测评接口。启动命令和接口说明见 [FastAPI 后端](./backend/README.md)。
 
 ## 🙏 致谢 (Acknowledgements)
 

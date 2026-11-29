@@ -1,5 +1,6 @@
 import hashlib
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
@@ -118,11 +119,9 @@ def csr_parts(pack, name: str, shape: tuple[int, int]) -> tuple[np.ndarray, np.n
     return pointers, indices, values
 
 
-def load_model(spec: ModelSpec, root: Path, catalog_shape: tuple[int, int]) -> PreparedModel:
-    started = perf_counter()
+@contextmanager
+def verified_model_pack(spec: ModelSpec, root: Path):
     try:
-        if (spec.n_users, spec.n_items) != catalog_shape:
-            raise ValueError("registry dimensions disagree with the MovieLens database mappings")
         relative = Path(spec.path)
         path = (root / relative).resolve()
         if relative.is_absolute() or not path.is_relative_to(root) or path.suffix.lower() != ".npz":
@@ -141,12 +140,23 @@ def load_model(spec: ModelSpec, root: Path, catalog_shape: tuple[int, int]) -> P
                 for name, value in expected.items():
                     if not np.array_equal(pack[name], value):
                         raise ValueError(f"unexpected {name}")
-                nodes = spec.n_users + spec.n_items
-                emb_shape = (nodes, spec.dim)
-                adj_shape = (nodes, nodes)
-                embeddings = unpack_compact_csr_to_dense(emb_shape, *csr_parts(pack, "emb", emb_shape))
-                pointers, indices, values = csr_parts(pack, "adj", adj_shape)
-                adjacency = csr_matrix((values.astype(np.float32), indices, pointers), shape=adj_shape)
+                yield pack
+    except (OSError, ValueError, TypeError, KeyError, EOFError, BadZipFile, OverflowError) as exc:
+        raise ModelUnavailable(f"Cannot read model {spec.key}: {exc}") from exc
+
+
+def load_model(spec: ModelSpec, root: Path, catalog_shape: tuple[int, int]) -> PreparedModel:
+    started = perf_counter()
+    try:
+        if (spec.n_users, spec.n_items) != catalog_shape:
+            raise ValueError("registry dimensions disagree with the MovieLens database mappings")
+        with verified_model_pack(spec, root) as pack:
+            nodes = spec.n_users + spec.n_items
+            emb_shape = (nodes, spec.dim)
+            adj_shape = (nodes, nodes)
+            embeddings = unpack_compact_csr_to_dense(emb_shape, *csr_parts(pack, "emb", emb_shape))
+            pointers, indices, values = csr_parts(pack, "adj", adj_shape)
+            adjacency = csr_matrix((values.astype(np.float32), indices, pointers), shape=adj_shape)
         loaded = perf_counter()
         combined, item_layers = propagate_embeddings(
             embeddings, adjacency, spec.layers, residual=spec.residual,
@@ -157,5 +167,5 @@ def load_model(spec: ModelSpec, root: Path, catalog_shape: tuple[int, int]) -> P
         for matrix in (combined, *item_layers):
             matrix.flags.writeable = False
         return PreparedModel(spec, combined, item_layers, (loaded - started) * 1000, (perf_counter() - loaded) * 1000)
-    except (OSError, ValueError, TypeError, KeyError, EOFError, BadZipFile, OverflowError) as exc:
+    except (ValueError, TypeError, OverflowError) as exc:
         raise ModelUnavailable(f"Cannot load model {spec.key}: {exc}") from exc

@@ -13,6 +13,7 @@ from psycopg_pool import PoolTimeout
 from db.import_common import ENV_FILE, settings
 
 from .api.auth import auth_router, me_router, persona_router
+from .api.evaluation import router as evaluation_router
 from .api.history import dataset_router, history_router, view_router
 from .api.models import router as model_router
 from .api.movies import router as movie_router
@@ -58,7 +59,7 @@ def create_app() -> FastAPI:
         finally:
             await run_in_threadpool(pool.close)
 
-    app = FastAPI(title="LightGNN Movie API", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="LightGNN Movie API", version="0.3.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def set_account_cache_policy(request: Request, call_next):
@@ -97,7 +98,7 @@ def create_app() -> FastAPI:
 
     for router in (
         auth_router, me_router, persona_router, movie_router, view_router,
-        history_router, dataset_router, model_router, recommendation_router,
+        history_router, dataset_router, model_router, recommendation_router, evaluation_router,
     ):
         app.include_router(router, prefix=API_PREFIX)
     return app

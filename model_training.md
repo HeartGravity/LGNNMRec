@@ -1,5 +1,5 @@
 
-### LightGNN的模型训练部分
+##  LightGNN的模型训练部分
 
 本项目的模型训练部分的思路来自LightGNN的论文和原始仓库，原论文和项目资源如下：
 
@@ -12,22 +12,54 @@
 
 | 代码文件             | 代码操作类型 | 具体操作                                                     |
 | -------------------- | ------------ | :----------------------------------------------------------- |
-| `DataHandler.py`     | 改动代码     | 新增`ml-100k`/`ml-20m`数据集路径；适配PyTorch 2.x稀疏张量，教师图转为CSR格式；增强图在CPU分块计算且缓存为`.npz`防OOM；负采样改写为批量向量化实现。 |
-| `Main.py`            | 改动代码     | TF32和BF16混合精度训练与梯度裁剪，改用GPU张量切片训练并将全图传播移出 batch 循环；新增预热保护、动态学习率与轮次控制；Stage 3仅保存学生模型以压缩`.mod`体积。 |
-| `Model.py`           | 改动代码     | COO计算改用SpMM以防显存膨胀；引入节点子采样与`logsumexp`防止OOM及数值上溢；损失计算复用缓存嵌入、L2正则针对当前batch活跃节点，中间教师阶段关闭自对比正则。 |
-| `Params.py`          | 改动代码     | 训练参数部分新增剪枝预热轮数`prune_warmup_epoch`和分剪枝轮次动态学习率`use_dynamic_lr`、`lr_list`，调整部分原有的参数默认值适配ml-20m的数据集规模 |
-| `pretrainTeacher.py` | 改动代码     | 将`trainEpoch`改为基于NumPy随机排列与GPU张量切片的批处理方式，消除DataLoader瓶颈；在`testEpoch`中加入`torch.no_grad()`并将全图卷积移出batch循环。 |
-| `pruning_gcn.py`     | 改动代码     | 新增在CPU上通过`(row, col)`键编码与二分查找对齐中间教师边权，替代易OOM的GPU稀疏乘；重构`get_mask_distribution`，复用缓存嵌入并按 50 万边分块计算内积、与CSR边序严格一致。 |
-| `Utils/Utils.py`     | 改动代码     | 在`infoNCE`中加入4096负样本子采样与`logsumexp`，防止显存与数值溢出；将KL散度改写为BPR损失`binary_cross_entropy_with_logits`提升混合精度下的数值稳定性。 |
-| `convert_ml20m.py`   | 新增代码     | 将预处理后的MovieLens-20M`.npz`数据转换为训练所需的`.pkl`文件（COO矩阵），内置SHA-256校验、坐标一致性检查、零数据泄漏与非零度数验证，并支持与原始`ratings.csv`的时序交叉核验。 |
-| `parse_his.py`       | 新增代码     | 兼容CPU/GPU安全反序列化含CUDA Tensor的`.his`文件，按PRN轮次切分累积训练记录并可结合日志补全末轮精确峰值，支持打印对比表、逐Epoch明细、导出CSV及绘制稀疏度-精度曲线图。 |
-| `export_sparse.py`   | 新增代码     | 轻量化导出脚本，支持探测`.mod`结构、对齐基础图/增强图CSR拓扑并物理剔除零边与零嵌入条目，打包导出紧凑CSR格式（FP32/FP16）及 `meta.json`，支持端侧物品表导出与重载Top-20一致性校验。 |
-| `batch_export.sh`    | 新增代码     | Shell批量导出脚本，一键调用`export_sparse.py`导出Stage 1教师、Stage 2中间教师及Stage 3代表性剪枝档位（PRN 06/10/11/12）的FP32/FP16与端侧权重并执行校验。 |
-| `export_curves.py`   | 新增代码     | 批量导出基线模型与全套PRN 1–12检查点，整合`meta.json`与离线指标CSV生成前端ECharts直读的 `pareto_curve_data.json`，并通过软链接挂载线上核心模型。 |
-| `benchmark.py`       | 新增代码     | 多维度轻量化基准测试脚本：评测导出模型的磁盘体积、冷启动加载耗时、理论GFLOPs、CPU/GPU全图传播延迟与峰值显存、单用户Top-20 打分延迟、L-hop局部子图增量传播耗时及抽样精度复核。 |
-| `verify_online.py`   | 新增代码     | 线上核心模型精准复核脚本：通过独立子进程隔离测量真实冷启动CPU RSS内存增量（稀疏存储态与解包工作态），并在GPU上对100%全量测试集复核Recall@20与NDCG@20。 |
+| `DataHandler.py`     | 改动         | 新增`ml-100k`/`ml-20m`数据集路径；适配PyTorch 2.x稀疏张量，教师图转为CSR格式；增强图在CPU分块计算且缓存为`.npz`防OOM；负采样改写为批量向量化实现。 |
+| `Main.py`            | 改动         | TF32和BF16混合精度训练与梯度裁剪，改用GPU张量切片训练并将全图传播移出 batch 循环；新增预热保护、动态学习率与轮次控制；Stage 3仅保存学生模型以压缩`.mod`体积。 |
+| `Model.py`           | 改动         | COO计算改用SpMM以防显存膨胀；引入节点子采样与`logsumexp`防止OOM及数值上溢；损失计算复用缓存嵌入、L2正则针对当前batch活跃节点，中间教师阶段关闭自对比正则。 |
+| `Params.py`          | 改动         | 训练参数部分新增剪枝预热轮数`prune_warmup_epoch`和分剪枝轮次动态学习率`use_dynamic_lr`、`lr_list`，调整部分原有的参数默认值适配ml-20m的数据集规模 |
+| `pretrainTeacher.py` | 改动         | 将`trainEpoch`改为基于NumPy随机排列与GPU张量切片的批处理方式，消除DataLoader瓶颈；在`testEpoch`中加入`torch.no_grad()`并将全图卷积移出batch循环。 |
+| `pruning_gcn.py`     | 改动         | 新增在CPU上通过`(row, col)`键编码与二分查找对齐中间教师边权，替代易OOM的GPU稀疏乘；重构`get_mask_distribution`，复用缓存嵌入并按 50 万边分块计算内积、与CSR边序严格一致。 |
+| `Utils/Utils.py`     | 改动         | 在`infoNCE`中加入4096负样本子采样与`logsumexp`，防止显存与数值溢出；将KL散度改写为BPR损失`binary_cross_entropy_with_logits`提升混合精度下的数值稳定性。 |
+| `convert_ml20m.py`   | 新增         | 将预处理后的MovieLens-20M`.npz`数据转换为训练所需的`.pkl`文件（COO矩阵），内置SHA-256校验、坐标一致性检查、零数据泄漏与非零度数验证，并支持与原始`ratings.csv`的时序交叉核验。 |
+| `parse_his.py`       | 新增         | 兼容CPU/GPU安全反序列化含CUDA Tensor的`.his`文件，按PRN轮次切分累积训练记录并可结合日志补全末轮精确峰值，支持打印对比表、逐Epoch明细、导出CSV及绘制稀疏度-精度曲线图。 |
+| `export_sparse.py`   | 新增         | 轻量化导出脚本，支持探测`.mod`结构、对齐基础图/增强图CSR拓扑并物理剔除零边与零嵌入条目，打包导出紧凑CSR格式（FP32/FP16）及 `meta.json`，支持端侧物品表导出与重载Top-20一致性校验。 |
+| `batch_export.sh`    | 新增         | Shell批量导出脚本，一键调用`export_sparse.py`导出Stage 1教师、Stage 2中间教师及Stage 3代表性剪枝档位（PRN 06/10/11/12）的FP32/FP16与端侧权重并执行校验。 |
+| `export_curves.py`   | 新增         | 批量导出基线模型与全套PRN 1–12检查点，整合`meta.json`与离线指标CSV生成前端ECharts直读的 `pareto_curve_data.json`，并通过软链接挂载线上核心模型。 |
+| `benchmark.py`       | 新增         | 多维度轻量化基准测试脚本：评测导出模型的磁盘体积、冷启动加载耗时、理论GFLOPs、CPU/GPU全图传播延迟与峰值显存、单用户Top-20 打分延迟、L-hop局部子图增量传播耗时及抽样精度复核。 |
+| `verify_online.py`   | 新增         | 线上核心模型精准复核脚本：通过独立子进程隔离测量真实冷启动CPU RSS内存增量（稀疏存储态与解包工作态），并在GPU上对100%全量测试集复核Recall@20与NDCG@20。 |
+
+整个训练过程按照原论文的结构可以分为三个阶段，分别为初始教师模型的训练、中间增强教师模型的训练、剪枝学生模型的训练。
+
+在训练过程中使用到的参数说明如下：
+
+### 通用参数
+
+| 参数名                         | 参数类型     | 参数说明                          | 默认值      |
+| ------------------------------ | ------------ | --------------------------------- | ----------- |
+| `--dataset`                    | `str`        | 指定训练的数据集                  | gowalla     |
+| `--gpu`                        | `str`        | 指定运行的GPU编号                 | 2           |
+| `--seed`                       | `int`        | 全局随机种子                      | 1234        |
+| `--latdim`                     | `int`        | 用户和物品的初始嵌入维度$d$       | 64          |
+| `--gnn_layer`                  | `int`        | 图卷积传播层数$L$                 | 6->4->2     |
+| `--batch`                      | `int`        | 训练批次大小                      | 4096        |
+| `--tstBat`                     | `int`        | 测试批次大小                      | 64          |
+| `--lr`                         | `float`      | Adam优化器学习率                  | 1e-3        |
+| `--reg`                        | `float`      | 嵌入参数的L2权重衰减系数          | 1e-7        |
+| `--tstEpoch`                   | `int`        | 测试集评测间隔（单位Epoch）       | 1           |
+| `--topk`                       | `int`        | 测评指标Recall和NDCG的截断        | 20          |
+| `--model_save_path`            | `str`        | 最优模型权重文件保存路径前缀      | ./outModels |
+| `--his_save_path`              | `str`        | 训练历史指标文件保存路径前缀      | ./History   |
+| `--mask_epoch`                 | `int`        | 带可学习边权的训练轮数            | 600         |
+| `--use_ereg/ereg`              | `bool/float` | 是否对可学习边权施加L2正则及系数  | True/1e-8   |
+| `--distill_from_teacher_model` | `bool`       | 阶段二从初始教师蒸馏的开关        | False       |
+| `--distill_from_middle_model`  | `bool`       | 阶段三从中间增强模型蒸馏的开关    | False       |
+| `--use_emb_level_kd`           | `bool`       | 是否使用嵌入层对比蒸馏InfoNCE     | True        |
+| `--cdreg/tempcd`               | `float`      | InfoNCE的损失权重和温度系数       | 1e-2/0.1    |
+| `--use_pre_level_kd`           | `bool`       | 是否使用预测层软目标蒸馏KL散度    | True        |
+| `--softreg/tempsoft`           | `float`      | KL散度的损失权重和温度系数        | 1.0/0.03    |
+| `--topRange`                   | `int`        | 预测层蒸馏随机采样的user-item数量 | 100000      |
+| `--train_2nd_best_gap`         | `float`      | 次优edge模型允许低于最优的比例    | 0.99        |
+
+### 阶段一
 
 
-
-整个训练过程按照原论文的结构可以分为三个阶段，分别为初始教师模型的训练、中间增强教师模型的训练、剪枝学生模型的训练
 
