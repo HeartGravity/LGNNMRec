@@ -160,7 +160,129 @@ nohup python -u Main.py \
 | `--use_adj_random_pruning`     | `bool`   | 是否用随机丢弃代替可学习边剪枝（消融） | False  |
 | `--use_emb_random_pruning`     | `bool`   | 是否用随机丢弃代替可学习embedding剪枝  | False  |
 | `--use_mTea2drop_edges`        | `bool`   | 边剪枝决策时是否使用中间教师的emb预测  | True   |
-|                                |          |                                        |        |
+| `--use_tea2drop_edges`         | `bool`   | 边剪枝决策时是否使用原始教师的emb预测  | False  |
+| `--use_adj_mask_aug`           | `bool`   | 是否启用重要度蒸馏                     | False  |
+| `--adj_mask_aug1`              | `float`  | 重要度蒸馏的系数                       | 5e-2   |
+| `--use_SM_edgeW2aug`           | `bool`   | 是否使用中间教师学到的对齐边权项       | False  |
+| `--adj_mask_aug2`              | `float`  | 对齐边权项的系数                       | 1      |
+| `--use_dynamic_adj_mask_aug1`  | `bool`   | 是否分剪枝轮次动态调整重要度蒸馏系数   | False  |
+| `--adj_mask_aug_list1`         | `list`   | 权重列表（默认[5e-2,...]）             | 见说明 |
+| `--use_dynamic_adj_mask_aug2`  | `bool`   | 是否分剪枝轮次动态调整对齐边权项系数   | False  |
+| `--adj_mask_aug_list2`         | `list`   | 权重列表（默认[1,...]）                | 见说明 |
+| `--use_subspecreg`             | `bool`   | 是否使用子空间子对比均匀性正则         | True   |
+| `--subspcreg`                  | `float`  | 损失权重                               | 1e-4   |
+| `--use_dynamic_subspcreg`      | `bool`   | 是否分剪枝轮次动态调整子对比均匀正则   | False  |
+| `--subspcreg_list`             | `list`   | 权重列表（默认[1e-4,...]）             | 见说明 |
+| `--hyper_contr_start_prn_run`  | `int`    | 启用子空间子对比均匀性正则的起始PRN    | 2      |
+| `--hyper_contr_end_prn_run`    | `int`    | 启用子空间子对比均匀性正则的结束PRN    | 13     |
+| `--use_contr_deno`             | `bool`   | 是否使用均匀性约束辅助分母项           | True   |
+
+在阶段三的训练中发现每个PRN轮次中适配的训练轮次和学习率以轮次的前后有所区别，如果几个PRN都使用相同的`lr`、`epoch`和`hyper_contr_loosen_factor`，得到的各个PRN的测试结果如下图。
+
+![](https://raw.githubusercontent.com/HeartGravity/PictureHub/main/imgs/20261129231753508.png)
+
+明显看到在PRN 5后的两个评价指标迅速下降，并且查看his文件发现从PRN 2后的剪枝模型训练过程中最佳的epoch出现的位置都比较靠前，推测是后面剪枝轮次的训练中由于热启动继承了上一轮学习到的嵌入，但是使用了和前面剪枝轮次相同的`lr`，导致了后面的轮次出现了一致的过拟合现象，于是针对不同的剪枝轮次动态调整超参数组合，同时开启论文的抗过平滑模块`use_subspcreg`重新训练，得到的结果有所改善。
+
+![](https://raw.githubusercontent.com/HeartGravity/PictureHub/main/imgs/20261129232618149.png)
+
+有效延缓了PRN轮次后期的指标的持续下降，但是这一部分没有进行更进一步的细致调参，达到的效果差强人意。
+
+阶段三的训练示例命令如下：
+
+```bash
+nohup python -u Main.py \
+    --gpu=0 \
+    --dataset='ml-20m' \
+    --use_dynamic_epoch=True \
+    --use_dynamic_lr=True \
+    --prune_warmup_epoch=8 \
+    --esc_train_prn_run=1 \
+    --batch=16384 \
+    --tstEpoch=4 \
+    --reg=1e-8 \
+    --ereg=1e-9 \
+    --latdim=128 \
+    --gnn_layer=2 \
+    --adj_aug=True \
+    --adj_aug_layer=1 \
+    --cdreg=1e-2 \
+    --softreg=1.0 \
+    --tempsoft=0.03 \
+    --use_adj_mask_aug=True \
+    --use_SM_edgeW2aug=True \
+    --adj_mask_aug1=0.1 \
+    --adj_mask_aug2=1.5 \
+    --use_mTea2drop_edges=True \
+    --use_tea2drop_edges=False \
+    --use_contr_deno=False \
+    --use_subspcreg=True \
+    --subspcreg=1e-4 \
+    --hyper_contr_start_prn_run=4 \
+    --hyper_contr_end_prn_run=12 \
+    --pruning_percent_adj=0.15 \
+    --pruning_percent_emb=0.20 \
+    --PRUNING_START=1 \
+    --PRUNING_END=12 \
+    --train_stu_from_break_point=True \
+    --break_point=./outModels/ml20m/stage3_student_agg/fnl_stu_ckpts_best_global_100_100.mod \
+    --middle_teacher_model=./outModels/ml20m/stage2_ereg1e-9/mid_tea_ckpts_best_global_100_100.mod \
+    --model_save_path=./outModels/ml20m/stage3_student_agg_v2/fnl_stu_ckpts \
+    --his_save_path=./outModels/ml20m/stage3_student_agg_v2/fnl_stu_his \
+    --distill_from_middle_model=True \
+    --distill_from_teacher_model=False \
+    --train_middle_model=False > ./logs/ml20m/stage3_student_agg_v2.log 2>&1 &
+```
+
+训练后可以使用`parse_his.py`文件对训练得到的`.his`文件进行汇总并画出上面的对比折线图。
+
+```bash
+python parse_his.py \
+    --his_dir ./outModels/ml20m/stage3_student_agg_v2 \
+    --log ./logs/ml20m/stage3_student_agg_v2.log \
+    --epoch_list 0,80,80,80,80,80,100,100,100,120,120,130,140 \
+    --esc_train_prn_run 1 \
+    --tst_epoch 4 \
+    --csv ./stage3_agg_v2_summary.csv \
+    --plot ./stage3_agg_v2_curve.png
+```
+
+其中`--csv`和`--plot`分别为指定的输出csv文件和折线图的路径。同时可以针对所有的训练过程模型以及输出的csv文件导出用作系统展示的曲线文件，使用根目录下的`batch_export_curves.py`完成操作
+
+```bash
+python batch_export_curves.py \
+  --trn-mat ./Datasets/sparse_ml20m/trnMat.pkl \
+  --mid-adj ./Datasets/sparse_ml20m/closure_adj_l1_topk100.npz \
+  --teacher-ckpt ./outModels/ml20m/stage1_teacher/tea_dim128_ly6_lr5e-4_reg1e-8.mod \
+  --mid-ckpt ./outModels/ml20m/stage2_midtea/ereg1e-9/mid_tea_ckpts_best_global_100_100.mod \
+  --v1-dir ./outModels/ml20m/stage3_student/v1 \
+  --v2-dir ./outModels/ml20m/stage3_student/v2 \
+  --v1-csv ./stage3_agg_summary.csv \
+  --v2-csv ./stage3_agg_v2_summary.csv \
+  --out-root ./exported_models_curve \
+  --online-root ./exported_models_online \
+  --dtype both \
+  --skip-existing
+```
+
+最后对于所有的模型可以进行一次快速的评估，主要针对其占用磁盘体积、冷加载速度、FLOPs、CPU/GPU全图耗时等表现进行评估，其中对于最终选出的针对线上部署的模型可以进行更深的压测，具体的各个操作如下：
+
+```bash
+# 全套 26 个模型：快速采集磁盘体积、冷加载、FLOPs、CPU/GPU 全图耗时（给前端的 ECharts 曲线用）
+python benchmark_sparse.py \
+  --exported-root ./exported_models_curve \
+  --dtype fp16 \
+  --skip-ego \
+  --out-json ./exported_models_curve/benchmark_curve_report.json
+
+# 线上精选 7 个核心模型：完整深度压测（含 L-hop 局部子图耗时 + tstMat.pkl Recall@20/NDCG@20 精度复核）
+python benchmark_sparse.py \
+  --exported-root ./exported_models_online \
+  --dtype fp16 \
+  --trn-mat ./Datasets/sparse_ml20m/trnMat.pkl \
+  --tst-mat ./Datasets/sparse_ml20m/tstMat.pkl \
+  --eval-users 2000 \
+  --out-json ./exported_models_online/benchmark_online_report.json
+```
 
 
 
