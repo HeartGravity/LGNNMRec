@@ -7,3 +7,7 @@ ori_data
 db/__pycache__/
 db/.cache/
 backend/**/__pycache__/
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/*.tsbuildinfo

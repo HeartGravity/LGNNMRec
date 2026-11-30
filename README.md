@@ -12,6 +12,10 @@
 
 电影门户提供注册登录、访客会话、电影查询、浏览历史、Persona 交互和多模型 Top-N 推荐。后端还提供推荐对比、图解释和离线测评接口。启动命令和接口说明见 [FastAPI 后端](./backend/README.md)。
 
+## Windows 前端开发
+
+电影门户使用 Vue 3 和 Vite 接入本地 FastAPI。独立的算法实验室提供模型测评、在线推理分析与图解释。入口和双终端启动命令见 [前端 README](./frontend/README.md)。
+
 ## 🙏 致谢 (Acknowledgements)
 
 本项目的工作基于并深受以下开源项目和学术论文的启发。特别感谢香港大学 (HKUDS) 研究团队开源的 [LightGNN](https://github.com/HKUDS/LightGNN) 代码库，为本项目提供了坚实的代码基础和理论指导。
