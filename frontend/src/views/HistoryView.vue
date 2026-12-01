@@ -49,7 +49,7 @@ function setTab(value: 'views' | 'interactions') {
         </button>
       </div>
       <RequestState v-if="!data?.items.length" :loading="loading" :error="error" :empty="tab === 'views' ? '还没有浏览记录。打开一部电影即可添加记录。' : '还没有观影或评分记录。'" @retry="retry">
-        <RouterLink v-if="!loading && !error" class="button-subtle" :to="{ name: 'discover' }">发现电影</RouterLink>
+        <RouterLink v-if="!loading && !error" class="button-subtle" :to="{ name: 'catalog' }">浏览电影库</RouterLink>
       </RequestState>
       <template v-else>
         <ul class="history-list surface">

@@ -22,7 +22,6 @@ const genres: Record<string, string> = {
 }
 
 export const genreLabel = (value: string) => genres[value] || value
-export const featuredMovieId = 109487
 
 export function backdropUrl(path: string | null | undefined) {
   return path?.startsWith('/') && !path.startsWith('//') ? `https://image.tmdb.org/t/p/w1280${path}` : undefined

@@ -1,6 +1,6 @@
-# LightGNN 电影门户
+# LGNNMRec 电影门户
 
-前端使用 Vue 3、TypeScript、Vite、Tailwind CSS 和 Element Plus。电影门户接入发现页、电影详情、账号、Persona、历史和个性化推荐。独立的算法实验室使用 ECharts 5 与 AntV G6 展示模型测评和在线推理过程。
+LGNNMRec（Light GNN Movie Recommendation）使用 Vue 3、TypeScript、Vite、Tailwind CSS 和 Element Plus。电影门户提供首页、电影库、电影详情、账号、Persona、历史和个性化推荐。独立的算法实验室使用 ECharts 5 与 AntV G6 展示模型测评和在线推理过程。
 
 ## 在 Windows CMD 启动
 
@@ -21,6 +21,12 @@ npm run dev
 ```
 
 打开 [电影门户](http://127.0.0.1:5173) 或 [算法实验室](http://127.0.0.1:5173/lab.html)。Vite 将同源的 `/api` 请求转发到 `127.0.0.1:8000`。后端端口变更时，可在运行 Vite 前用 `set "VITE_API_TARGET=http://127.0.0.1:8001"` 指定地址。浏览器只在当前标签页保存可恢复的会话令牌。
+
+## 首页和电影库
+
+首页中央可以直接搜索片名或登录账号。登录后同一位置可进入个人推荐。顶部“浏览电影库”打开 [电影库](http://127.0.0.1:5173/movies)，可按题材、年份和模型目录筛选、排序和翻页。旧版首页搜索和筛选链接自动跳转到电影库。
+
+首页通过 `GET /api/v1/movies/trending` 从 MovieLens 评分人数前 100 部电影中随机取得最多 18 部有海报的影片。整组用于海报墙，抽取顺序的前 10 部按评分人数降序排列在 Trending 中。卡片序号表示本组名次，星标为 MovieLens 五分制平均分。点击海报进入详情，返回首页可继续浏览同一组影片，刷新首页会重新抽取。
 
 ## 算法实验室
 

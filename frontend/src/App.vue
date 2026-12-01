@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElButton, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
-import { ChevronDown, Clapperboard, Compass, FlaskConical, History, Search, Sparkles, UserRound } from 'lucide-vue-next'
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ChevronDown, FlaskConical, UserRound } from 'lucide-vue-next'
+import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from './api/client'
 import { restoreSession, saveGenres, session, signOut, switchPersona } from './api/session'
@@ -9,12 +9,13 @@ import type { Persona } from './api/types'
 import { genreLabel } from './catalog'
 import { useRequest } from './composables/useRequest'
 import RequestState from './components/RequestState.vue'
+import BrandMark from './components/BrandMark.vue'
+import MovieSearch from './components/MovieSearch.vue'
 import { labUrl } from './router'
 
 const route = useRoute()
 const router = useRouter()
-const search = ref('')
-const searchInput = ref<HTMLInputElement>()
+const home = computed(() => route.name === 'home')
 const dialog = ref<'persona' | 'genres' | null>(null)
 const dialogOpen = computed({ get: () => dialog.value !== null, set: (open: boolean) => { if (!open) dialog.value = null } })
 const selectedGenres = ref<string[]>([])
@@ -28,25 +29,13 @@ const choices = useRequest(() => dialog.value, async (signal) => {
 })
 
 const links = [
-  { name: 'discover', label: '发现电影', icon: Compass },
-  { name: 'recommendations', label: '为你推荐', icon: Sparkles },
-  { name: 'history', label: '浏览历史', icon: History },
+  { name: 'home', label: '首页' },
+  { name: 'catalog', label: '浏览电影库' },
+  { name: 'recommendations', label: '为你推荐' },
+  { name: 'history', label: '浏览历史' },
 ]
 
-watch(() => route.query.q, (q) => { search.value = typeof q === 'string' ? q : '' }, { immediate: true })
 watch(() => session.me, (me) => { if (!me) dialog.value = null })
-
-function submitSearch() {
-  const term = search.value.trim()
-  router.push({ name: 'discover', query: term ? { q: term } : {}, hash: '#catalog' })
-}
-
-function shortcut(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-    event.preventDefault()
-    searchInput.value?.focus()
-  }
-}
 
 async function handleAccount(command: string) {
   actionError.value = ''
@@ -58,7 +47,7 @@ async function handleAccount(command: string) {
   if (command === 'logout') {
     try {
       await signOut()
-      if (route.name !== 'discover') await router.push({ name: 'discover' })
+      if (!home.value) await router.push({ name: 'home' })
     } catch (error) {
       actionError.value = errorMessage(error, '退出失败，请重试。')
     }
@@ -84,38 +73,40 @@ function toggleGenre(genre: string) {
     : [...selectedGenres.value, genre]
 }
 
+function focusSearch(event: KeyboardEvent) {
+  if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    document.getElementById('movie-search')?.focus()
+  }
+}
 onMounted(() => {
   restoreSession()
-  window.addEventListener('keydown', shortcut)
+  window.addEventListener('keydown', focusSearch)
 })
-onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
+onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch))
 </script>
 
 <template>
-  <header class="site-header">
+  <header class="site-header" :class="{ 'site-header--home': home }">
     <div class="app-frame header-inner">
-      <RouterLink class="wordmark" :to="{ name: 'discover' }" aria-label="LightGNN 首页">
-        <span class="brand-icon"><Clapperboard :size="21" :stroke-width="2.1" /></span>
-        <span>Light<span class="wordmark-accent">GNN</span></span>
+      <RouterLink class="wordmark" :to="{ name: 'home' }" aria-label="LGNNMRec 首页">
+        <BrandMark />
+        <span>LGNN<span class="wordmark-accent">MRec</span></span>
       </RouterLink>
 
       <nav class="site-nav" aria-label="主导航">
         <RouterLink
           v-for="link in links" :key="link.name" :to="{ name: link.name }"
-          :class="{ 'nav-active': route.name === link.name || (link.name === 'discover' && route.name === 'movie') }"
+          :class="{ 'nav-active': route.name === link.name || (link.name === 'catalog' && route.name === 'movie') }"
         >
-          <component :is="link.icon" :size="16" :stroke-width="1.85" />
           <span>{{ link.label }}</span>
         </RouterLink>
-        <a :href="labUrl"><FlaskConical :size="16" :stroke-width="1.85" /><span>算法实验室</span></a>
       </nav>
 
       <div class="header-actions">
-        <form class="header-search" aria-label="搜索电影" @submit.prevent="submitSearch">
-          <button type="submit" aria-label="提交搜索"><Search :size="17" /></button>
-          <input ref="searchInput" v-model="search" type="search" maxlength="120" placeholder="搜索电影…" aria-label="搜索片名" />
-          <kbd aria-hidden="true">Ctrl K</kbd>
-        </form>
+        <MovieSearch v-if="!home" />
+        <a class="lab-entry" :href="labUrl"><FlaskConical :size="16" aria-hidden="true" /><span>算法实验室</span></a>
         <ElDropdown v-if="session.me" trigger="click" @command="handleAccount">
           <button class="account-menu" type="button" aria-label="账号菜单">
             <span class="avatar">{{ session.me.user.display_name.slice(0, 1) }}</span>
@@ -130,7 +121,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
             </ElDropdownMenu>
           </template>
         </ElDropdown>
-        <RouterLink v-else class="header-login" :to="{ name: 'account', query: { next: route.fullPath } }">
+        <RouterLink v-else-if="!home && route.name !== 'account'" class="header-login" :to="{ name: 'account', query: { next: route.fullPath } }">
           <UserRound :size="15" />
           <span>登录</span>
         </RouterLink>
@@ -138,12 +129,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
     </div>
   </header>
 
-  <main class="app-frame main-frame">
+  <main class="main-frame" :class="{ 'app-frame': !home }">
     <p v-if="actionError && !dialog" class="inline-error global-error" role="alert">{{ actionError }}</p>
-    <RouterView />
+    <RouterView v-slot="{ Component }">
+      <KeepAlive include="HomeView"><component :is="Component" /></KeepAlive>
+    </RouterView>
   </main>
   <footer class="app-frame site-footer">
-    <span>LightGNN</span>
+    <span>LGNNMRec</span>
     <span>电影数据来自 MovieLens 与 TMDB 等来源</span>
   </footer>
 

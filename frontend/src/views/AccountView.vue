@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ElButton, ElInput } from 'element-plus'
-import { Clapperboard, UserRound } from 'lucide-vue-next'
+import { UserRound } from 'lucide-vue-next'
+import BrandMark from '../components/BrandMark.vue'
 import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, errorMessage } from '../api/client'
@@ -57,13 +58,13 @@ async function enter(guest = false) {
 <template>
   <section class="auth-layout">
     <div class="auth-panel">
-      <span class="brand-icon auth-icon"><Clapperboard :size="24" /></span>
+      <BrandMark class="auth-icon" />
       <template v-if="session.me">
         <h1>欢迎，{{ session.me.user.display_name }}</h1>
         <RouterLink class="button-primary" :to="next">继续浏览</RouterLink>
       </template>
       <template v-else>
-        <h1>{{ mode === 'login' ? '登录 LightGNN' : '创建账号' }}</h1>
+        <h1>{{ mode === 'login' ? '登录 LGNNMRec' : '创建账号' }}</h1>
         <p class="muted">记录电影偏好，体验个性化推荐。</p>
         <div class="auth-switch" role="group" aria-label="账号操作">
           <button type="button" :class="{ active: mode === 'login' }" :aria-pressed="mode === 'login'" @click="setMode('login')">登录</button>

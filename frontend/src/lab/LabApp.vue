@@ -2,6 +2,7 @@
 import { ChartNoAxesCombined, Clapperboard, Database, FlaskConical, Network } from 'lucide-vue-next'
 import { defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
 import BenchmarkPanel from './BenchmarkPanel.vue'
+import BrandMark from '../components/BrandMark.vue'
 
 const InferencePanel = defineAsyncComponent(() => import('./InferencePanel.vue'))
 const initial = () => location.hash === '#inference' ? 'inference' : 'evaluation'
@@ -22,9 +23,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', showSection))
 <template>
   <header class="lab-header">
     <div class="lab-frame lab-header__inner">
-      <a class="wordmark" :href="portal" aria-label="LightGNN 电影门户">
-        <span class="brand-icon"><Clapperboard :size="21" :stroke-width="2.1" /></span>
-        <span>Light<span class="wordmark-accent">GNN</span></span>
+      <a class="wordmark" :href="portal" aria-label="LGNNMRec 电影门户">
+        <BrandMark />
+        <span>LGNN<span class="wordmark-accent">MRec</span></span>
       </a>
       <nav class="lab-nav" aria-label="实验室导航">
         <a href="#evaluation" :aria-current="active === 'evaluation' ? 'page' : undefined"><ChartNoAxesCombined :size="16" /> 模型测评</a>

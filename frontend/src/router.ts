@@ -1,12 +1,21 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import DiscoverView from './views/DiscoverView.vue'
+import HomeView from './views/HomeView.vue'
 
 export const labUrl = `${import.meta.env.BASE_URL}lab.html`
 
 export const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    { path: '/', name: 'discover', component: DiscoverView },
+    {
+      path: '/', name: 'home', component: HomeView,
+      beforeEnter: to => {
+        const catalogKeys = ['q', 'genre', 'year', 'sort', 'model_only', 'page']
+        if (to.hash === '#catalog' || catalogKeys.some(key => key in to.query)) {
+          return { name: 'catalog', query: to.query, replace: true }
+        }
+      },
+    },
+    { path: '/movies', name: 'catalog', component: () => import('./views/CatalogView.vue') },
     { path: '/movies/:movieId(\\d+)', name: 'movie', component: () => import('./views/MovieView.vue') },
     { path: '/account', name: 'account', component: () => import('./views/AccountView.vue') },
     { path: '/history', name: 'history', component: () => import('./views/HistoryView.vue') },
@@ -20,11 +29,11 @@ export const router = createRouter({
         },
       },
     },
-    { path: '/:pathMatch(.*)*', redirect: { name: 'discover' } },
+    { path: '/:pathMatch(.*)*', redirect: { name: 'home' } },
   ],
   scrollBehavior(to, from, saved) {
     if (saved) return saved
     if (to.hash) return { el: to.hash, top: 24 }
-    if (to.path !== from.path) return { top: 0 }
+    if (to.path !== from.path || to.name === 'catalog') return { top: 0 }
   },
 })

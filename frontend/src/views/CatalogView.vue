@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ElButton, ElInputNumber, ElOption, ElPagination, ElPopover, ElSelect, ElSwitch } from 'element-plus'
-import { Clapperboard, Play, SlidersHorizontal, Star } from 'lucide-vue-next'
+import { SlidersHorizontal } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQueryRaw } from 'vue-router'
 import { api } from '../api/client'
-import type { Movie, MovieDetail, Page } from '../api/types'
-import { backdropUrl, featuredMovieId, genreLabel } from '../catalog'
+import type { Movie, Page } from '../api/types'
+import { genreLabel } from '../catalog'
 import MovieCard from '../components/MovieCard.vue'
 import RequestState from '../components/RequestState.vue'
 import { useRequest } from '../composables/useRequest'
@@ -39,8 +39,6 @@ watch(filterOpen, (open) => {
   }
 })
 
-const { data: featured } = useRequest(() => featuredMovieId, (signal) => api<MovieDetail>(`/movies/${featuredMovieId}`, { signal }))
-const heroImage = computed(() => backdropUrl(featured.value?.backdrop_path || '/8sNiAPPYU14PUepFNeSNGUTiHW.jpg'))
 const { data: result, loading, error, retry } = useRequest(
   () => [q.value, genre.value, sort.value, page.value, year.value, modelOnly.value],
   (signal) => api<Page<Movie>>('/movies', {
@@ -53,7 +51,7 @@ const { data: result, loading, error, retry } = useRequest(
 
 function changeQuery(patch: LocationQueryRaw) {
   const query: LocationQueryRaw = { ...route.query, page: undefined, ...patch }
-  router.push({ name: 'discover', query, hash: '#catalog' })
+  router.push({ name: 'catalog', query })
 }
 
 function applyFilters(clear = false) {
@@ -63,38 +61,10 @@ function applyFilters(clear = false) {
 </script>
 
 <template>
-  <section v-if="!q" class="hero" aria-labelledby="featured-title">
-    <div class="hero__visual">
-      <img v-if="heroImage" :src="heroImage" alt="" fetchpriority="high" />
-    </div>
-    <div class="hero__content">
-      <div class="hero__eyebrow"><span></span> 精选电影</div>
-      <h1 id="featured-title">{{ featured?.title || '星际穿越' }}</h1>
-      <p class="hero__original">{{ featured?.original_title || 'Interstellar' }}</p>
-      <div class="hero__meta">
-        <span>{{ featured?.release_year || 2014 }}</span>
-        <i></i>
-        <span>{{ featured?.genres.length ? featured.genres.map(genreLabel).join(' / ') : '科幻 / IMAX' }}</span>
-        <template v-if="featured?.runtime_minutes"><i></i><span>{{ featured.runtime_minutes }} 分钟</span></template>
-        <span v-if="featured?.ml_avg_rating" class="hero__rating">
-          <Star :size="14" fill="currentColor" /> {{ featured.ml_avg_rating.toFixed(1) }}
-        </span>
-      </div>
-      <p v-if="featured?.overview" class="hero__overview">{{ featured.overview }}</p>
-      <div class="hero__actions">
-        <RouterLink :to="{ name: 'movie', params: { movieId: featuredMovieId } }" class="button-primary">
-          <Play :size="14" fill="currentColor" /> 查看电影
-        </RouterLink>
-        <a href="#catalog" class="button-subtle"><Clapperboard :size="17" /> 浏览电影库</a>
-      </div>
-    </div>
-  </section>
-
   <section id="catalog" class="catalog-section" aria-labelledby="catalog-title">
     <div class="section-heading">
       <div>
-        <h1 v-if="q" id="catalog-title">搜索结果</h1>
-        <h2 v-else id="catalog-title">电影目录</h2>
+        <h1 id="catalog-title">{{ q ? '搜索结果' : '浏览电影库' }}</h1>
         <p v-if="q" class="muted"><span class="search-term">“{{ q }}”</span><span v-if="result"> · {{ result.total.toLocaleString('zh-CN') }} 部电影</span></p>
         <p v-else-if="result" class="muted">{{ result.total.toLocaleString('zh-CN') }} 部电影</p>
       </div>
@@ -135,7 +105,7 @@ function applyFilters(clear = false) {
       </div>
     </template>
     <RequestState v-else grid :loading="loading" :error="error" empty="没有找到符合条件的电影。" @retry="retry">
-      <ElButton v-if="!error && !loading && (q || genre || year || modelOnly || page > 1)" @click="router.push({ name: 'discover', hash: '#catalog' })">
+      <ElButton v-if="!error && !loading && (q || genre || year || modelOnly || page > 1)" @click="router.push({ name: 'catalog' })">
         查看全部电影
       </ElButton>
     </RequestState>

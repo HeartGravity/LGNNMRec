@@ -102,6 +102,7 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 | `GET /me` · `PUT /me/onboarding` | 查询访问者和当前 Persona · 保存 `preferred_genres` |
 | `GET /personas` · `PUT /me/context` | 列出预设 · 根据 `persona_app_user_id` 切换会话上下文，传 `null` 回到本人 |
 | `GET /movies` · `GET /movies/genres` · `GET /movies/{movie_id}` | 电影分页、搜索、题材列表和详情 |
+| `GET /movies/trending` | 按 MovieLens 评分人数选取前 100 部电影，从其中有海报的影片随机返回最多 18 部，供门户首页展示 |
 | `POST /movies/{movie_id}/views` · `GET /me/history/views` | 记录一次浏览并查询当前上下文的浏览事件，可选 `dwell_seconds` |
 | `GET` / `PUT /me/movies/{movie_id}/preference` | 查询或整组替换应用评分、喜欢、不喜欢、已看、隐藏状态 |
 | `GET /me/history/interactions` | 查询当前上下文中的评分与观影交互 |

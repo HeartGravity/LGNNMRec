@@ -3,14 +3,14 @@ import { genreLabel } from '../../catalog'
 import { modelLabel } from '../format'
 import type { Accuracy, ComparisonModel, EvaluationModel, Explanation } from '../types'
 
-export const chartColors = ['#61e1ba', '#a6a4ff', '#edba79', '#80bbef']
-const text = '#afbfbd'
-const gridLine = '#303c40'
+export const chartColors = ['#ffad78', '#b4a6f2', '#78c9c4', '#83baf2']
+const text = '#c0b3b3'
+const gridLine = '#40373f'
 const tooltip = {
   renderMode: 'richText' as const,
-  backgroundColor: '#202b30',
-  borderColor: '#45575b',
-  textStyle: { color: '#eef5f0' },
+  backgroundColor: '#292228',
+  borderColor: '#66555c',
+  textStyle: { color: '#f8f1e9' },
   confine: true,
 }
 const axisLabel = { color: text, fontSize: 11 }

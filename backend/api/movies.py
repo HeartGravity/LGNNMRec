@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Query
 from psycopg import sql
 
 from ..core.database import Database
-from ..repositories.movies import MOVIE_COLUMNS
+from ..repositories.movies import MOVIE_COLUMNS, trending_movies
 from ..schemas.common import Page, PageNumber, PageSize
 from ..schemas.movies import Genre, MovieDetail, MovieId, MovieSummary
 
@@ -69,6 +69,11 @@ def catalog_genres(conn: Database) -> list[str]:
 @router.get("/genres")
 def list_genres(conn: Database) -> list[str]:
     return catalog_genres(conn)
+
+
+@router.get("/trending")
+def list_trending_movies(conn: Database) -> list[MovieSummary]:
+    return trending_movies(conn)
 
 
 @router.get("/{movie_id}")

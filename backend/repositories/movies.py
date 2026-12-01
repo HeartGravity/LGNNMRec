@@ -7,6 +7,23 @@ MOVIE_COLUMNS = sql.SQL("""
 """)
 
 
+def trending_movies(conn: Connection) -> list[dict]:
+    return conn.execute(
+        sql.SQL("""
+            WITH most_rated AS (
+                SELECT movie_id FROM lightgnn.movie_stats
+                WHERE rating_count > 0
+                ORDER BY rating_count DESC, movie_id
+                LIMIT 100
+            )
+            SELECT {} FROM most_rated JOIN lightgnn.movie_display USING (movie_id)
+            WHERE poster_url IS NOT NULL OR alternate_poster_url IS NOT NULL
+            ORDER BY random()
+            LIMIT 18
+        """).format(MOVIE_COLUMNS)
+    ).fetchall()
+
+
 def movies_by_item_index(conn: Connection, indices: list[int]) -> dict[int, dict]:
     if not indices:
         return {}

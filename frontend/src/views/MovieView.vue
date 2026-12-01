@@ -80,7 +80,7 @@ async function savePreference() {
 
 <template>
   <div class="detail-page content-page">
-    <RouterLink :to="{ name: 'discover', hash: '#catalog' }" class="back-link"><ChevronLeft :size="18" /> 电影目录</RouterLink>
+    <RouterLink :to="{ name: 'catalog' }" class="back-link"><ChevronLeft :size="18" /> 浏览电影库</RouterLink>
     <RequestState v-if="!movie" :loading="detail.loading.value" :error="detail.error.value" @retry="detail.retry" />
     <template v-else>
       <section class="detail-hero">
@@ -90,7 +90,7 @@ async function savePreference() {
         </div>
         <div class="detail-hero__content">
           <div class="detail-genres">
-            <RouterLink v-for="genre in movie.genres" :key="genre" :to="{ name: 'discover', query: { genre }, hash: '#catalog' }">{{ genreLabel(genre) }}</RouterLink>
+            <RouterLink v-for="genre in movie.genres" :key="genre" :to="{ name: 'catalog', query: { genre } }">{{ genreLabel(genre) }}</RouterLink>
           </div>
           <h1>{{ movie.title }}</h1>
           <p v-if="movie.original_title !== movie.title" class="detail-original">{{ movie.original_title }}</p>
