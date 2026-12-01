@@ -4,6 +4,7 @@ from psycopg import sql
 from ..core.authentication import CurrentSession
 from ..core.database import Database
 from ..repositories.dataset import find_dataset_user
+from ..repositories.profile import visible_history
 from ..schemas.common import DatasetUserId, DatasetUserIndex, Page, PageNumber, PageSize
 from ..schemas.history import (
     DatasetHistory,
@@ -126,16 +127,7 @@ def put_preference(
 def interaction_history(
     conn: Database, session: CurrentSession, page: PageNumber = 1, page_size: PageSize = 20
 ) -> Page[InteractionHistoryItem]:
-    if session.persona_id is None:
-        source = sql.SQL("""
-            SELECT movie_id, rating, updated_at AS activity_at, watched_at, is_favorite, is_disliked
-            FROM lightgnn.app_movie_preferences
-            WHERE app_user_id = %s AND persona_app_user_id IS NULL AND NOT is_hidden
-        """)
-        params = (session.user.app_user_id,)
-    else:
-        source = sql.SQL("SELECT * FROM lightgnn.persona_movie_history(%s, %s)")
-        params = (session.user.app_user_id, session.persona_id)
+    source, params = visible_history(session.user.app_user_id, session.persona_id)
 
     total = conn.execute(
         sql.SQL("SELECT count(*) AS total FROM ({}) AS history").format(source), params

@@ -100,8 +100,10 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 | `POST /auth/guest` | 创建访客并签发会话，可选 `display_name` |
 | `POST /auth/logout` | 注销当前令牌 |
 | `GET /me` · `PUT /me/onboarding` | 查询访问者和当前 Persona · 保存 `preferred_genres` |
+| `GET /me/profile/taste` | 需 Bearer。获取当前上下文的口味卡、分布、主创、活动时间线和高停留未评分影片 |
 | `GET /personas` · `PUT /me/context` | 列出预设 · 根据 `persona_app_user_id` 切换会话上下文，传 `null` 回到本人 |
-| `GET /movies` · `GET /movies/genres` · `GET /movies/{movie_id}` | 电影分页、搜索、题材列表和详情 |
+| `GET /movies` · `GET /movies/genres` · `GET /movies/{movie_id}` | 电影组合筛选与排序、分页、题材列表和详情 |
+| `GET /movies/{movie_id}/similar` | 通过最终物品嵌入查找相似电影，目录外影片使用题材与热度 |
 | `GET /movies/trending` | 按 MovieLens 评分人数选取前 100 部电影，从其中有海报的影片随机返回最多 18 部，供门户首页展示 |
 | `POST /movies/{movie_id}/views` · `GET /me/history/views` | 记录一次浏览并查询当前上下文的浏览事件，可选 `dwell_seconds` |
 | `GET` / `PUT /me/movies/{movie_id}/preference` | 查询或整组替换应用评分、喜欢、不喜欢、已看、隐藏状态 |
@@ -112,18 +114,75 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 | `GET /recommendations/dataset` | 按 MovieLens `user_id` 或 `user_idx` 获取推荐，二者选一 |
 | `GET /me/recommendations` | 为当前账号、访客或已切换的 Persona 获取推荐 |
 | `GET /evaluation/models` · `GET /evaluation/runs` | 测评看板数据和离线运行记录 |
+| `GET /evaluation/curves` | 读取训练阶段两条剪枝曲线和教师基线，附数据库中的实时在线标记 |
 | `GET /evaluation/compare` | 查看同一用户的模型排名、命中和推荐重合度 |
 | `GET /evaluation/explanation` | 查看训练交互的图权重及用户和电影的初始嵌入 |
 
-- 电影搜索参数 `q` 匹配展示标题、原语标题和 MovieLens 标题，支持与 `genre`、`year`、`model_only` 一起使用。`sort` 支持 `popular`、`newest`、`title` 和 `movie_id`。默认热度取自训练数据预聚合。
+- 电影搜索参数 `q` 匹配展示标题、原语标题和 MovieLens 标题，可叠加 `genre`、`year`、`model_only` 和下述筛选。`sort` 默认为 `popular`，使用训练数据的预聚合热度。原有 `newest`、`title` 和 `movie_id` 排序继续可用。
 - 分页参数为 `page` 和 `page_size`，默认 `1` 和 `20`，每页最多 `100` 条。响应包含 `items`、`page`、`page_size` 和 `total`。电影详情和交互路径使用原始 `movie_id`，`item_idx` 是供模型使用的下标，可能为空。
 - 应用交互从 `Authorization: Bearer <access_token>` 识别访问者。电影详情查询与浏览事件独立，前端可用一次 `POST` 明确记录一次访问。同一个 Persona 的浏览和偏好按实际访问者隔离。每个登录会话分别保存其当前 Persona。
 - 偏好写入字段为 `rating`、`is_favorite`、`is_disliked`、`watched`、`is_hidden`。评分为 `0.5` 到 `5.0`，步长 `0.5`。`PUT` 参数中省略的字段恢复默认值，传 `{}` 可清除整条应用覆写。Persona 历史使用数据库的合并函数，清除覆写后恢复原始评分。
 - 匿名 MovieLens 历史中的 `split` 支持 `train`、`valid`、`test` 和 `unassigned`。返回字段 `model_split` 为 `null` 时，表示该评分未分配到模型切分。
 
+### 口味画像
+
+`top_people` 和 `top_unrated` 默认均为 8，范围均为 1–20。前者分别限制导演榜和演员榜。响应的 `context` 与 `GET /me` 相同，`is_cold_start` 表示当前上下文没有可见反馈或浏览。此时各榜单为空，次数和画像维度为零，缺少依据的均分与跨度为 `null`。
+
+- Persona 评分取合并历史，访问者本人的上下文取显式偏好。浏览按访问者和当前 Persona 同时隔离。隐藏电影从整份画像中排除。同一部电影在画像中只计一次，每次可见浏览都计入浏览次数。
+- `overview.interaction_count` 为当前可见的历史或偏好记录数加浏览次数。`avg_rating` 只使用已评分影片。`rating_delta` 为用户均分减去全部 MovieLens 原始评分的均值。每个服务进程首次处理非空画像时从只读 `ratings` 计算一次全库均值并缓存，重新导入基准数据后重启进程。星级采用 0.5 分档。时间跨度同时覆盖反馈和浏览，上映年份跨度使用已知年份。
+- `genre_preferences` 每个题材分别计影片数、均分、喜欢数和不喜欢数。年代和片长分布只计已知值。片长桶为 `<=90`、`91-120`、`121-150`、`>150`。导演和演员按接触过的影片数降序、姓名升序；每人附最多三部代表作，优先喜欢、评分高的电影，再按电影 ID 排序。
+- `activity_timeline` 按 UTC 自然月统计每部影片最后一条有效历史记录及逐次浏览。`unrated_high_dwell` 只展示累计正停留、未评分且未标记不喜欢的可见影片，按总秒数降序，同值按电影 ID。
+- `mainstream_index` 是评分人数至少一万的影片占比；`strictness_index` 为 `(5 − 用户均分) / 4.5`；`genre_diversity` 为 `1 − Σ(题材次数占比²)`；`vintage_index` 是已知年份中 2000 年以前影片的占比。缺少对应样本的维度为零。经典、严选、多题材、热门四类徽章依次以 0.6、0.6、0.75、0.6 为阈值，首个命中项作为称号。
+
+### 电影筛选与相似推荐
+
+`year_min/year_max` 和 `min_runtime/max_runtime` 均为包含端点的范围。年份为 1870–2100，片长单位为分钟。精确 `year` 可与范围组合，矛盾或倒置区间返回 422。`min_rating` 按 MovieLens 五分制筛选。`has_poster` 包括主海报和备用海报，`has_backdrop` 检查背景图路径；两者均支持 true、false 和省略。`director` 对单个导演姓名做忽略大小写的字面子串匹配。列表总数使用与条目相同的筛选条件。
+
+| 新排序 | 入选条件 | 主排序键 |
+| --- | --- | --- |
+| `rating` | 至少 50 人评分 | MovieLens 均分、评分人数降序 |
+| `hidden_gems` | MovieLens 均分至少 3.85，评分人数 100–3000 | MovieLens 均分、TMDB 评分、评分人数降序 |
+| `runtime_asc` | 全部匹配影片 | 片长升序，热度降序 |
+
+空片长和空 TMDB 评分排在同组末尾，最终按 `movie_id` 稳定分页。电影摘要卡片同时提供 `backdrop_path`、`runtime_minutes`、`ml_avg_rating`、`ml_rating_count`、`tmdb_rating`、`directors` 和 `alternate_poster_url`。
+
+相似推荐的 `top_k` 默认 12，范围 1–30。已索引影片默认使用已启用的默认模型，也可用 `model_key` 指定。响应中 `source=model` 时，`similarity_score` 为最终物品嵌入的余弦值，排除自身和零向量，平分按 `item_idx` 升序。目标为零向量时返回空列表。`inference_ms` 仅计相似度计算与排序。无索引影片返回 `source=genre_fallback`，分数为题材集合 Jaccard，相同分数按训练热度、电影 ID 排序；`model_key` 和 `inference_ms` 均为 `null`。显式指定的模型仍会校验登记及在线状态。未知影片或显式模型返回 404，显式禁用模型返回 409，模型推理所需资产不可用返回 503。
+
+### 剪枝曲线
+
+`version_line` 取 `all`（默认）、`v1_no_ureg` 或 `v2_full_lightgnn`。服务先读取 `LIGHTGNN_CURVES_PATH` 指定的 JSON，默认使用模型根目录下的 `pareto_curve_data.json`。相对配置路径从项目根目录解析，修改配置后重启后端。文件格式对应仓库 `export_curves.py` 的 `build_pareto_json`。
+
+- 文件有效时返回 `source=pareto_json`。缺少文件时，从登记表生成 `source=registry_fallback`，只包含已登记的剪枝点。文件损坏或不可读时返回 503。
+- `dataset=ml-20m`，`metric_split` 与测评接口共用切分描述，训练选模指标对应 `tstMat.pkl`。`baselines` 固定提供 `teacher`、`mid_teacher` 两个键，缺少基线时值为 `null`。`series` 按所选版本返回数组，按 PRN 升序排列。登记值 `v2_full` 映射为 `v2_full_lightgnn`。
+- 两种来源共用 `model_key`、`prn_step`、`recall20`、`ndcg20` 与包体字段。实际及目标保留率均为 0–1，`*_mib` 为 MiB，`recall_vs_*_pct` 为相对基线百分比（100 表示持平）。缺测值返回 `null`。在线标记始终从数据库按模型键关联，未登记的导出点为 `false`。
+
+### 在 Windows CMD 验证
+
+先启动后端，用已有访问者令牌替换 `YOUR_ACCESS_TOKEN`。下面示例中的电影 1 和 226 分别覆盖本机 MovieLens-20M 的有索引和无索引情况。
+
+```bat
+set "API=http://127.0.0.1:8000/api/v1"
+set "TOKEN=YOUR_ACCESS_TOKEN"
+curl.exe -H "Authorization: Bearer %TOKEN%" "%API%/me/profile/taste?top_people=3&top_unrated=5"
+curl.exe "%API%/movies?year_min=1990&year_max=2005&min_runtime=90&max_runtime=150&has_poster=true&sort=hidden_gems&page_size=5"
+curl.exe -i "%API%/movies?min_runtime=140&max_runtime=90"
+curl.exe "%API%/evaluation/curves?version_line=v2_full_lightgnn"
+curl.exe "%API%/movies/1/similar?top_k=3"
+curl.exe "%API%/movies/226/similar?top_k=3"
+```
+
+从项目根目录可运行离线单元测试。开启集成测试还需要已导入的 MovieLens-20M、示例 Persona、本机模型和 FastAPI TestClient 的 HTTP 客户端依赖（当前 `cook` 环境已具备）。集成测试走应用连接池与真实鉴权，访客、会话、反馈和浏览写入在同一测试事务内回滚。
+
+```bat
+conda run -n cook python -B -m unittest discover -s backend/tests -p test_incremental.py -v
+set "LIGHTGNN_INTEGRATION_TESTS=1"
+conda run -n cook python -B -m unittest discover -s backend/tests -v
+set "LIGHTGNN_INTEGRATION_TESTS="
+```
+
 ## 阶段三与原计划对照
 
-核对日期为 2026 年 11 月 29 日。当前 OpenAPI 有 27 个操作，包含健康检查。下表以已实现的接口和本机数据库中的实际资产、测评报告为依据。
+下表记录 2026 年 11 月 29 日的核对结果。当时 OpenAPI 有 27 个操作，包含健康检查。后续新增的 v1/v2 剪枝曲线、口味画像和相似电影接口见上表。
 
 | 原计划要求 | 核对结果 |
 | --- | --- |

@@ -10,18 +10,20 @@ from fastapi.responses import JSONResponse
 from psycopg import OperationalError
 from psycopg_pool import PoolTimeout
 
-from db.import_common import ENV_FILE, settings
+from db.import_common import ENV_FILE, ROOT, settings
 
 from .api.auth import auth_router, me_router, persona_router
 from .api.evaluation import router as evaluation_router
 from .api.history import dataset_router, history_router, view_router
 from .api.models import router as model_router
 from .api.movies import router as movie_router
+from .api.profile import router as profile_router
 from .api.recommendations import router as recommendation_router
 from .core.authentication import password_hasher
 from .core.database import Database, create_pool
 from .core.model_runtime import prepare_models
 from .inference.engine import ModelUnavailable
+from .repositories.profile import CatalogRatingMean
 
 
 API_PREFIX = "/api/v1"
@@ -53,8 +55,11 @@ def create_app() -> FastAPI:
             await run_in_threadpool(pool.open, wait=True, timeout=10)
             await run_in_threadpool(verify_schema, pool)
             app.state.db_pool = pool
+            app.state.catalog_rating_mean = CatalogRatingMean()
             app.state.dummy_password_hash = await run_in_threadpool(password_hasher.hash, token_urlsafe(32))
             app.state.model_manager = await run_in_threadpool(prepare_models, pool, config)
+            configured = config.get("LIGHTGNN_CURVES_PATH")
+            app.state.curves_path = ROOT / configured if configured else app.state.model_manager.root / "pareto_curve_data.json"
             yield
         finally:
             await run_in_threadpool(pool.close)
@@ -98,7 +103,7 @@ def create_app() -> FastAPI:
 
     for router in (
         auth_router, me_router, persona_router, movie_router, view_router,
-        history_router, dataset_router, model_router, recommendation_router, evaluation_router,
+        history_router, dataset_router, model_router, recommendation_router, evaluation_router, profile_router,
     ):
         app.include_router(router, prefix=API_PREFIX)
     return app

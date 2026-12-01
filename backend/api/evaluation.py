@@ -1,14 +1,16 @@
 from collections import Counter
+import logging
 from itertools import combinations
 from time import perf_counter
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from psycopg.errors import InsufficientPrivilege
 from pydantic import StringConstraints
 
 from ..core.database import DatabasePool
+from ..evaluation.curves import read_curves
 from ..evaluation.metrics import CUTOFFS, SPLITS, ranking_metrics
 from ..inference.engine import ModelSpec, ModelUnavailable
 from ..inference.inspection import inspect_model
@@ -22,6 +24,8 @@ from ..schemas.evaluation import (
     AccuracyAtK,
     ComparisonModel,
     ComparisonMovie,
+    CurveSelection,
+    EvaluationCurves,
     EvaluationDashboard,
     EvaluationRun,
     EvaluationSplit,
@@ -42,6 +46,17 @@ from .model_dependencies import Models, model_summary, require_indexed_user, req
 router = APIRouter(prefix="/evaluation", tags=["evaluation"])
 CompareKey = Annotated[str, StringConstraints(min_length=1, max_length=120)]
 CompareKeys = Annotated[list[CompareKey] | None, Query(min_length=2, max_length=4)]
+
+
+@router.get("/curves")
+def pruning_curves(request: Request, pool: DatabasePool, version_line: CurveSelection = "all") -> EvaluationCurves:
+    with pool.connection() as conn:
+        rows = list_models(conn)
+    try:
+        return read_curves(request.app.state.curves_path, rows, version_line)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+        logging.getLogger("uvicorn.error").warning("Cannot read pruning curves: %s", exc)
+        raise HTTPException(503, "Pruning curve data unavailable") from None
 
 
 def describe_run(rows: list[dict]) -> EvaluationRun:

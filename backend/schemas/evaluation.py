@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .movies import MovieSummary
 from .recommendations import ModelSummary, RankedMovie
@@ -15,6 +15,43 @@ class SplitDescription(BaseModel):
     split: EvaluationSplit
     source_file: str
     purpose: Literal["retrospective_holdout", "checkpoint_selection"]
+
+
+CurveLine = Literal["v1_no_ureg", "v2_full_lightgnn"]
+CurveSelection = Literal["all", "v1_no_ureg", "v2_full_lightgnn"]
+
+
+class CurvePoint(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+    model_key: str
+    is_online_enabled: bool
+    prn_step: int | None = None
+    recall20: float | None = None
+    ndcg20: float | None = None
+    edge_preserve_ratio: float | None = None
+    emb_preserve_ratio: float | None = None
+    target_edge_ratio: float | None = None
+    target_emb_ratio: float | None = None
+    recall_vs_teacher_pct: float | None = None
+    recall_vs_mid_teacher_pct: float | None = None
+    raw_ckpt_mib: float | None = None
+    disk_fp16_mib: float | None = None
+    disk_fp32_mib: float | None = None
+    mobile_sparse_mib: float | None = None
+    mobile_int8_mib: float | None = None
+
+
+class CurveBaselines(BaseModel):
+    teacher: CurvePoint | None = None
+    mid_teacher: CurvePoint | None = None
+
+
+class EvaluationCurves(BaseModel):
+    source: Literal["pareto_json", "registry_fallback"]
+    dataset: str
+    metric_split: SplitDescription
+    baselines: CurveBaselines
+    series: dict[CurveLine, list[CurvePoint]]
 
 
 class AccuracyAtK(BaseModel):

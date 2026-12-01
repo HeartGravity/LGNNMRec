@@ -3,7 +3,8 @@ from psycopg import Connection
 
 MODEL_COLUMNS = """
     model_key, display_name, stage, version_line, prn_step, gnn_layer, is_online_enabled, is_default,
-    emb_preserve_ratio, edge_preserve_ratio, disk_fp16_mb, artifact_relpath, metrics_json
+    emb_preserve_ratio, edge_preserve_ratio, disk_fp16_mb, disk_fp32_mb, mobile_item_sparse_mb,
+    recall20, ndcg20, artifact_relpath, metrics_json
 """
 
 

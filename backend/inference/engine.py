@@ -93,6 +93,23 @@ class PreparedModel:
     def rank(self, vector: np.ndarray, excluded: set[int], limit: int) -> list[tuple[int, float]]:
         scores = np.einsum("ij,j->i", self.embeddings[self.spec.n_users:], vector)
         scores[self.item_indices(excluded)] = -np.inf
+        return self.top_scores(scores, limit)
+
+    def similar_items(self, item_idx: int, limit: int) -> list[tuple[int, float]]:
+        self.item_indices([item_idx])
+        items = self.embeddings[self.spec.n_users:]
+        norms = np.sqrt(np.einsum("ij,ij->i", items, items, dtype=np.float64))
+        if norms[item_idx] == 0:
+            return []
+        products = np.einsum("ij,j->i", items, items[item_idx], dtype=np.float64)
+        scores = np.full(items.shape[0], -np.inf)
+        np.divide(products, norms * norms[item_idx], out=scores, where=norms > 0)
+        np.clip(scores, -1, 1, out=scores, where=norms > 0)
+        scores[item_idx] = -np.inf
+        return self.top_scores(scores, limit)
+
+    @staticmethod
+    def top_scores(scores: np.ndarray, limit: int) -> list[tuple[int, float]]:
         # Stable sorting uses the ascending item_idx as the tie-breaker.
         top = np.argsort(-scores, kind="stable")[:limit]
         return [(int(index), float(scores[index])) for index in top if np.isfinite(scores[index])]
