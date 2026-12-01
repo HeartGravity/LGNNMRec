@@ -45,12 +45,24 @@ class Persona(BaseModel):
     user_idx: int
 
 
+class PersonaHistorySummary(BaseModel):
+    rating_count: int
+    avg_rating: float | None
+    first_rated_at: datetime | None
+    last_rated_at: datetime | None
+
+
+class PersonaPreview(Persona):
+    history_summary: PersonaHistorySummary
+
+
 class Context(InputModel):
     persona_app_user_id: Annotated[int, Field(gt=0, le=9_223_372_036_854_775_807)] | None
 
 
 class Onboarding(InputModel):
     preferred_genres: list[Genre] = Field(max_length=32)
+    favorite_movie_ids: list[Annotated[int, Field(gt=0, le=2_147_483_647)]] = Field(default_factory=list, max_length=12)
 
 
 class Me(BaseModel):

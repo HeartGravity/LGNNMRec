@@ -1,3 +1,5 @@
+import type { Movie } from './api/types'
+
 const genres: Record<string, string> = {
   Action: '动作',
   Adventure: '冒险',
@@ -23,14 +25,27 @@ const genres: Record<string, string> = {
 
 export const genreLabel = (value: string) => genres[value] || value
 
+export function secondaryMovieTitle(movie: Movie) {
+  const title = movie.title_en || movie.movielens_title
+    .replace(/\s*\(\d{4}\)\s*$/, '')
+    .replace(/^(.*), (The|An|A)$/, '$2 $1')
+  return title === movie.title ? '' : title
+}
+
 export function backdropUrl(path: string | null | undefined) {
   return path?.startsWith('/') && !path.startsWith('//') ? `https://image.tmdb.org/t/p/w1280${path}` : undefined
 }
 
-export function usablePoster(url: string | null | undefined) {
+export function usablePoster(url: string | null | undefined, size?: 'w185' | 'w342') {
   if (!url) return undefined
   try {
-    return new URL(url).protocol === 'https:' ? url : undefined
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:') return
+    if (size && parsed.hostname === 'image.tmdb.org') {
+      parsed.pathname = parsed.pathname.replace(/^\/t\/p\/(original|w\d+)\//, `/t/p/${size}/`)
+      return parsed.href
+    }
+    return url
   } catch {
     return undefined
   }

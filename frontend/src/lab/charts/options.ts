@@ -3,14 +3,14 @@ import { genreLabel } from '../../catalog'
 import { modelLabel } from '../format'
 import type { Accuracy, ComparisonModel, EvaluationModel, Explanation } from '../types'
 
-export const chartColors = ['#ffad78', '#b4a6f2', '#78c9c4', '#83baf2']
-const text = '#c0b3b3'
-const gridLine = '#40373f'
+export const chartColors = ['#8be0f1', '#bca9ff', '#82d8b7', '#87aef2']
+const text = '#aaa9b4'
+const gridLine = '#353946'
 const tooltip = {
   renderMode: 'richText' as const,
-  backgroundColor: '#292228',
-  borderColor: '#66555c',
-  textStyle: { color: '#f8f1e9' },
+  backgroundColor: '#1c1f29',
+  borderColor: '#475266',
+  textStyle: { color: '#f4f3f2' },
   confine: true,
 }
 const axisLabel = { color: text, fontSize: 11 }
@@ -118,7 +118,7 @@ export function heatmap(data: Explanation): EChartsOption {
     visualMap: {
       min: -bound, max: bound, calculable: false, orient: 'horizontal', bottom: 0, left: 'center',
       text: ['正值', '负值'], textStyle: { color: text }, precision: 3,
-      inRange: { color: ['#6e72d9', '#222c31', '#60e6ba'] },
+      inRange: { color: ['#9278ef', '#242a3a', '#8be0f1'] },
     },
     series: [{ name: '初始嵌入值', type: 'heatmap', data: cells, emphasis: { itemStyle: { borderColor: '#fff', borderWidth: 1 } } }],
   }

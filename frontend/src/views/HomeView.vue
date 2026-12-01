@@ -1,101 +1,159 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight, Star, Ticket } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { api } from '../api/client'
-import { session } from '../api/session'
-import type { Movie } from '../api/types'
-import MovieSearch from '../components/MovieSearch.vue'
-import PosterImage from '../components/PosterImage.vue'
+import { Aperture, Check, Crown, FlaskConical, Gauge, HardDrive, ScanFace, Sparkles, UsersRound } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { api, errorMessage } from '../api/client'
+import { enterPersona, session } from '../api/session'
+import type { Movie, Page, PersonaPreview } from '../api/types'
+import FilmRail from '../components/FilmRail.vue'
+import HomeSpotlight from '../components/HomeSpotlight.vue'
 import RequestState from '../components/RequestState.vue'
 import { useRequest } from '../composables/useRequest'
+import type { EvaluationDashboard } from '../lab/types'
+import { labUrl } from '../router'
 import './home.css'
 
-const { data: movies, loading, error, retry } = useRequest(
-  () => 'trending', signal => api<Movie[]>('/movies/trending', { signal }),
+const { data: trending, loading: trendingLoading, error: trendingError, retry: retryTrending } = useRequest(
+  () => 'trending', signal => api<Movie[]>('/movies/trending', { signal, params: { limit: 20 } }),
 )
-const trending = computed(() => (movies.value || []).slice(0, 10)
-  .sort((a, b) => b.ml_rating_count - a.ml_rating_count || a.movie_id - b.movie_id))
-const rail = ref<HTMLOListElement>()
-const atStart = ref(true)
-const atEnd = ref(false)
-let observer: ResizeObserver | undefined
+const showTop20 = ref(false)
+const popular = computed(() => (trending.value ?? []).slice(0, showTop20.value ? 20 : 10))
 
-function measureRail() {
-  if (!rail.value) return
-  const { scrollLeft, clientWidth, scrollWidth } = rail.value
-  atStart.value = scrollLeft < 2
-  atEnd.value = scrollLeft + clientWidth >= scrollWidth - 2
+const { data: personas, loading: personasLoading, error: personasError, retry: retryPersonas } = useRequest(
+  () => 'personas', signal => api<PersonaPreview[]>('/personas', { signal }),
+)
+const personaBusy = ref<number | null>(null)
+const personaError = ref('')
+const personasOnHome = computed(() => (personas.value ?? []).slice(0, 4))
+async function tryPersona(persona: PersonaPreview) {
+  if (personaBusy.value !== null || session.restoring) return
+  personaBusy.value = persona.app_user_id
+  personaError.value = ''
+  try {
+    await enterPersona(persona.app_user_id)
+  } catch (cause) {
+    personaError.value = errorMessage(cause, '暂时无法切换影迷档案。')
+  } finally {
+    personaBusy.value = null
+  }
 }
-watch(rail, element => {
-  observer?.disconnect()
-  if (!element) return
-  observer = new ResizeObserver(measureRail)
-  observer.observe(element)
-  measureRail()
-}, { flush: 'post' })
-onBeforeUnmount(() => observer?.disconnect())
+const dates = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'Asia/Shanghai' })
+function years(history: PersonaPreview['history_summary']) {
+  if (!history.first_rated_at || !history.last_rated_at) return ''
+  const first = dates.format(new Date(history.first_rated_at))
+  const last = dates.format(new Date(history.last_rated_at))
+  return first === last ? `${first} 年` : `${first}–${last}`
+}
 
-function moveRail(direction: number) {
-  const el = rail.value
-  if (!el) return
-  el.scrollBy({
-    left: direction * el.clientWidth,
-    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-  })
-}
+const gems = useRequest(() => 'gems', signal => api<Page<Movie>>('/movies', {
+  signal, params: { sort: 'hidden_gems', page_size: 12, has_poster: true },
+}))
+const shortFilms = useRequest(() => 'short', signal => api<Page<Movie>>('/movies', {
+  signal, params: { sort: 'rating', page_size: 12, max_runtime: 100, has_poster: true },
+}))
+const decades = [{ year: 1980, name: '80s' }, { year: 1990, name: '90s' }, { year: 2000, name: '2000s' }, { year: 2010, name: '2010s' }]
+const decade = ref(1990)
+const classics = useRequest(() => decade.value, signal => api<Page<Movie>>('/movies', {
+  signal, params: { sort: 'rating', page_size: 12, year_min: decade.value, year_max: decade.value + 9, has_poster: true },
+}))
+
+const { data: evaluation, loading: metricsLoading, error: metricsError, retry: retryMetrics } = useRequest(
+  () => 'engine-metrics', signal => api<EvaluationDashboard>('/evaluation/models', { signal, params: { split: 'valid' } }),
+)
+const enginePair = computed(() => {
+  const report = evaluation.value
+  if (!report) return null
+  const teacher = report.models.find(entry => entry.model.model_key === report.teacher_model_key)
+  const student = report.models.find(entry => entry.model.is_default && entry.model.stage === 'student')
+  return teacher && student ? { report, teacher, student } : null
+})
+const engineDescription = computed(() => {
+  const pair = enginePair.value
+  return pair ? `${pair.teacher.model.gnn_layer} 层 Teacher 与默认 ${pair.student.model.gnn_layer} 层 LightGNN 的实测对比` : '默认学生模型与 Teacher 的测评'
+})
+const metrics = computed(() => {
+  if (!enginePair.value) return []
+  const { report, teacher, student } = enginePair.value
+  const baselineRecall = teacher.offline?.quality.find(point => point.k === 20)?.recall
+  const recall = student.offline?.quality.find(point => point.k === 20)?.recall
+  const percent = (value: number | null | undefined) => value == null ? '—' : `${(value * 100).toFixed(1)}%`
+  const pair = (from: number | null | undefined, to: number | null | undefined, unit: string, digits = 2) =>
+    from == null || to == null ? '—' : `${from.toFixed(digits)} → ${to.toFixed(digits)} ${unit}`
+  return [
+    { label: '磁盘包体缩减', icon: HardDrive, value: percent(student.fp16_reduction_vs_teacher), detail: pair(teacher.model.disk_fp16_mb, student.model.disk_fp16_mb, 'MiB', 1) },
+    { label: 'Top-20 排序 P50', icon: Gauge, value: pair(teacher.offline?.ranking.p50_ms, student.offline?.ranking.p50_ms, 'ms'), detail: report.run?.device_name },
+    { label: 'Recall@20 保持率', icon: Aperture, value: percent(baselineRecall && recall != null ? recall / baselineRecall : null), detail: report.data_split.source_file + ' · 留出评测' },
+    { label: '端侧稀疏物品表', icon: Crown, value: pair(teacher.model.mobile_item_sparse_mb, student.model.mobile_item_sparse_mb, 'MiB'), detail: 'FP16 物品资产' },
+  ]
+})
 </script>
 
 <template>
-  <section class="marquee" aria-labelledby="marquee-title">
-    <div v-if="movies?.length" class="poster-wall" aria-hidden="true">
-      <PosterImage v-for="movie in movies" :key="movie.movie_id" :title="movie.title"
-        :src="movie.poster_url" :alternate="movie.alternate_poster_url" eager />
-    </div>
-    <div class="marquee__shade" aria-hidden="true"></div>
-    <div class="marquee__content">
-      <p class="marquee__name" lang="en">Light GNN Movie Recommendation</p>
-      <h1 id="marquee-title">下一部，<span>看什么？</span></h1>
-      <MovieSearch prominent />
-      <RouterLink v-if="session.me" class="marquee__account" :to="{ name: 'recommendations' }">
-        <Ticket :size="17" aria-hidden="true" /> 查看为你推荐的电影
-      </RouterLink>
-      <RouterLink v-else-if="!session.restoring" class="marquee__account" :to="{ name: 'account', query: { next: '/' } }">
-        <Ticket :size="17" aria-hidden="true" /> 登录，获取个性化推荐
-      </RouterLink>
-    </div>
-  </section>
+  <HomeSpotlight :films="trending || []" />
 
-  <section class="app-frame trending" aria-labelledby="trending-title">
-    <header class="trending__head">
-      <div>
-        <h2 id="trending-title"><em lang="en">Trending</em><span>热门电影</span></h2>
-        <p>从 MovieLens 评分人数前 100 的电影中随机精选，按本组评分人数排序。</p>
+  <div class="app-frame home-discovery">
+    <FilmRail id="trending" :title="`热门电影 · Top ${showTop20 ? 20 : 10}`" description="按 MovieLens 评分人数排序" :movies="popular"
+      :loading="trendingLoading" :error="trendingError" ranked @retry="retryTrending">
+      <button v-if="(trending?.length ?? 0) > 10" class="home-section-link" type="button" @click="showTop20 = !showTop20">
+        {{ showTop20 ? '收起至 Top 10' : '查看 Top 20' }}
+      </button>
+    </FilmRail>
+    <FilmRail id="hidden-gems" title="口碑遗珠" description="MovieLens 均分至少 3.85，评分人数 100–3,000" :movies="gems.data.value?.items || []"
+      :loading="gems.loading.value" :error="gems.error.value" @retry="gems.retry" />
+    <FilmRail id="decade-classics" title="经典年代漫游" :movies="classics.data.value?.items || []"
+      :loading="classics.loading.value" :error="classics.error.value" @retry="classics.retry">
+      <div class="decade-switch" role="group" aria-label="电影发行年代">
+        <button v-for="item in decades" :key="item.year" type="button" :aria-pressed="item.year === decade" @click="decade = item.year">{{ item.name }}</button>
       </div>
-      <div v-if="trending.length && !(atStart && atEnd)" class="rail-controls">
-        <button type="button" :disabled="atStart" aria-label="上一屏热门电影" aria-controls="trending-list" @click="moveRail(-1)">
-          <ChevronLeft :size="19" />
-        </button>
-        <button type="button" :disabled="atEnd" aria-label="下一屏热门电影" aria-controls="trending-list" @click="moveRail(1)">
-          <ChevronRight :size="19" />
-        </button>
-      </div>
-    </header>
-    <ol v-if="trending.length" id="trending-list" ref="rail" class="trending-rail" @scroll.passive="measureRail">
-      <li v-for="(movie, index) in trending" :key="movie.movie_id">
-        <RouterLink class="trend-film" :to="{ name: 'movie', params: { movieId: movie.movie_id } }"
-          :aria-label="`第 ${index + 1} 部，${movie.title}，${movie.ml_rating_count.toLocaleString('zh-CN')} 人评分`">
-          <div class="trend-film__art">
-            <PosterImage :title="movie.title" :src="movie.poster_url" :alternate="movie.alternate_poster_url" />
-            <span class="trend-film__rank" aria-hidden="true">{{ index + 1 }}</span>
-            <span v-if="movie.ml_avg_rating !== null" class="trend-film__score" title="MovieLens 平均分（满分 5 分）">
-              <Star :size="12" fill="currentColor" /> {{ movie.ml_avg_rating.toFixed(1) }}
+    </FilmRail>
+    <FilmRail id="short-films" title="今晚轻观影" description="100 分钟以内的高分电影" :movies="shortFilms.data.value?.items || []"
+      :loading="shortFilms.loading.value" :error="shortFilms.error.value" @retry="shortFilms.retry" />
+
+    <section id="personas" class="persona-section" aria-labelledby="personas-title">
+      <header class="film-rail__header">
+        <div><h2 id="personas-title">体验预设影迷</h2><p>切换真实 MovieLens 档案，发现不同口味的推荐。</p></div>
+        <UsersRound :size="21" class="persona-section__icon" aria-hidden="true" />
+      </header>
+      <div v-if="personasOnHome.length" class="persona-grid">
+        <button v-for="(persona, position) in personasOnHome" :key="persona.app_user_id" type="button" class="home-persona"
+          :disabled="personaBusy !== null || session.restoring" :aria-pressed="session.me?.persona?.app_user_id === persona.app_user_id"
+          @click="tryPersona(persona)">
+          <span class="home-persona__symbol" aria-hidden="true">
+            <ScanFace v-if="position === 0" :size="22" /><Aperture v-else-if="position === 1" :size="22" /><Sparkles v-else :size="22" />
+          </span>
+          <span class="home-persona__content">
+            <strong>{{ persona.display_name }}</strong>
+            <small v-if="persona.persona_tag">{{ persona.persona_tag }}</small>
+            <span v-if="persona.persona_desc">{{ persona.persona_desc }}</span>
+            <span v-if="persona.history_summary" class="home-persona__stats">
+              <span>{{ persona.history_summary.rating_count.toLocaleString('zh-CN') }} 部已评分</span>
+              <span v-if="persona.history_summary.avg_rating != null">均分 {{ persona.history_summary.avg_rating.toFixed(1) }}</span>
+              <span v-if="years(persona.history_summary)">{{ years(persona.history_summary) }}</span>
             </span>
-          </div>
-          <strong :title="movie.title">{{ movie.title }}</strong>
-          <small>{{ movie.release_year ? movie.release_year + ' · ' : '' }}{{ movie.ml_rating_count.toLocaleString('zh-CN') }} 人评分</small>
-        </RouterLink>
-      </li>
-    </ol>
-    <RequestState v-else :loading="loading" :error="error" empty="暂无有海报的热门电影。" @retry="retry" />
-  </section>
+          </span>
+          <span v-if="session.me?.persona?.app_user_id === persona.app_user_id" class="home-persona__selected"><Check :size="16" /> 当前</span>
+        </button>
+      </div>
+      <RequestState v-else :loading="personasLoading" :error="personasError" empty="暂无可用的预设影迷。" @retry="retryPersonas" />
+      <p v-if="personaError" class="inline-error" role="alert">{{ personaError }}</p>
+    </section>
+
+    <section id="engine-overview" class="home-engine surface" aria-labelledby="engine-overview-title">
+      <header class="film-rail__header">
+        <div>
+          <h2 id="engine-overview-title"><FlaskConical :size="21" /> LightGNN 引擎速览</h2>
+          <p>{{ engineDescription }}</p>
+        </div>
+        <a :href="labUrl" class="button-subtle home-engine__link">探索算法实验室</a>
+      </header>
+      <div v-if="metrics.length" class="home-engine__metrics">
+        <article v-for="metric in metrics" :key="metric.label" class="home-engine__metric">
+          <component :is="metric.icon" :size="17" aria-hidden="true" />
+          <h3>{{ metric.label }}</h3>
+          <p>{{ metric.value }}</p>
+          <small v-if="metric.detail">{{ metric.detail }}</small>
+        </article>
+      </div>
+      <RequestState v-else :loading="metricsLoading" :error="metricsError" empty="暂无成对模型的测评数据。" @retry="retryMetrics" />
+    </section>
+  </div>
 </template>

@@ -5,6 +5,7 @@ interface Options {
   params?: Query
   token?: string
   signal?: AbortSignal
+  keepalive?: boolean
   body?: unknown
 }
 
@@ -31,6 +32,7 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     method: options.method || 'GET',
     headers,
     signal: options.signal,
+    keepalive: options.keepalive,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   if (!response.ok) {

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from './views/HomeView.vue'
+import { movieBackground } from './movieLocation'
 
 export const labUrl = `${import.meta.env.BASE_URL}lab.html`
 
@@ -32,6 +33,8 @@ export const router = createRouter({
     { path: '/:pathMatch(.*)*', redirect: { name: 'home' } },
   ],
   scrollBehavior(to, from, saved) {
+    if ((to.query.film !== from.query.film || to.query.filmAction !== from.query.filmAction)
+      && router.resolve(movieBackground(to)).fullPath === router.resolve(movieBackground(from)).fullPath) return
     if (saved) return saved
     if (to.hash) return { el: to.hash, top: 24 }
     if (to.path !== from.path || to.name === 'catalog') return { top: 0 }

@@ -15,7 +15,7 @@ let frame = 0
 function makeData(width: number, height: number): GraphData {
   const nodes: NonNullable<GraphData['nodes']> = [{
     id: 'user',
-    style: { x: width / 2, y: height / 2, size: 30, fill: '#60e4bb', stroke: '#92f0d4', lineWidth: 2, labelText: '用户' },
+    style: { x: width / 2, y: height / 2, size: 30, fill: '#8be0f1', stroke: '#b9f0fb', lineWidth: 2, labelText: '用户' },
   }]
   const edges: NonNullable<GraphData['edges']> = []
   const twoRings = props.edges.length > 17
@@ -30,20 +30,20 @@ function makeData(width: number, height: number): GraphData {
     const factor = inner ? .62 : 1
     const selected = props.active === edge.movie.movie_id
     const strength = Math.max(Math.abs(edge.movie_to_user_weight), Math.abs(edge.user_to_movie_weight))
-    const color = edge.retained ? '#54bd9f' : '#809098'
+    const color = edge.retained ? '#77c8dc' : '#8f91a3'
     nodes.push({
       id,
       style: {
         x: width / 2 + Math.cos(angle) * Math.max(0, width / 2 - 31) * factor,
         y: height / 2 + Math.sin(angle) * Math.max(0, height / 2 - 29) * factor,
-        size: selected ? 21 : 13, fill: selected ? '#f5f7f3' : color, stroke: selected ? '#60e4bb' : '#192124',
+        size: selected ? 21 : 13, fill: selected ? '#f5f7f3' : color, stroke: selected ? '#8be0f1' : '#1c1f29',
         lineWidth: 2, cursor: 'pointer',
       },
     })
     edges.push({
       id: `edge-${id}`, source: 'user', target: id,
       style: {
-        stroke: selected ? '#d9ffee' : color, opacity: selected ? 1 : edge.retained ? .76 : .5,
+        stroke: selected ? '#eee7ff' : color, opacity: selected ? 1 : edge.retained ? .76 : .5,
         lineWidth: selected ? 2.75 : edge.retained ? 1 + 2 * strength / maximum : 1,
         lineDash: edge.retained ? undefined : [4, 4],
       },
@@ -65,7 +65,7 @@ function queueDraw() {
       if (!graph) {
         graph = new Graph({
           container: element, width, height, data, animation: false, zoomRange: [0.45, 4],
-          node: { style: { labelFill: '#d7eee8', labelFontSize: 12, labelPlacement: 'bottom' } },
+          node: { style: { labelFill: '#e2e0f0', labelFontSize: 12, labelPlacement: 'bottom' } },
           behaviors: ['drag-canvas', 'zoom-canvas'],
         })
         graph.on(NodeEvent.CLICK, (event) => {

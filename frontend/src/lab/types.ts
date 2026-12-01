@@ -29,8 +29,6 @@ export interface RunHistory {
 }
 
 export interface RuntimeModel extends ModelSummary {
-  version_line: string
-  prn_step: number | null
   emb_preserve_ratio: number
   edge_preserve_ratio: number
   is_loaded: boolean
@@ -76,6 +74,8 @@ export interface RankedItem {
 export interface ComparisonModel {
   model_key: string
   inference_ms: number
+  preparation_ms: number
+  was_cached: boolean
   metrics: (Accuracy & { hits: number })[]
   genre_counts: Record<string, number>
   items: RankedItem[]
@@ -98,10 +98,46 @@ export interface Comparison {
   }[]
 }
 
-export interface DatasetRecommendation {
+export type CurveLine = 'v1_no_ureg' | 'v2_full_lightgnn'
+export interface CurvePoint {
   model_key: string
-  inference_ms: number
-  items: Omit<RankedItem, 'hit'>[]
+  is_online_enabled: boolean
+  prn_step: number | null
+  recall20: number | null
+  ndcg20: number | null
+  edge_preserve_ratio: number | null
+  emb_preserve_ratio: number | null
+  target_edge_ratio: number | null
+  target_emb_ratio: number | null
+  recall_vs_teacher_pct: number | null
+  disk_fp16_mib: number | null
+  disk_fp32_mib: number | null
+  mobile_sparse_mib: number | null
+}
+export interface EvaluationCurves {
+  source: 'pareto_json' | 'training_csv' | 'registry_fallback'
+  metric_split: DataSplit
+  baselines: { teacher: CurvePoint | null; mid_teacher: CurvePoint | null }
+  series: Partial<Record<CurveLine, CurvePoint[]>>
+}
+export type BenchmarkSource = 'server_offline' | 'server_realtime' | 'mobile_edge'
+export interface BenchmarkLog {
+  log_id: number
+  model_key: string
+  source: BenchmarkSource
+  device_name: string
+  created_at: string
+  protocol: string | null
+  split: Split | null
+  inference_latency_ms: number
+  cold_load_ms: number | null
+  peak_rss_mb: number | null
+  top20_jaccard: number | null
+  ranking: { top_k: number; samples: number; p50_ms: number; p95_ms: number } | null
+}
+export interface BenchmarkLogs extends Page<BenchmarkLog> {
+  devices: string[]
+  protocols: string[]
 }
 
 export interface DatasetHistory extends Page<{ movie: Movie }> {
@@ -124,6 +160,8 @@ export interface Explanation {
   user_idx: number
   embedding_dim: number
   train_interaction_count: number
+  history_offset: number
+  history_limit: number
   edges: TrainingEdge[]
   initial_embeddings: {
     kind: 'user' | 'movie'

@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+from export_curves import load_summary_csv
+
 from ..schemas.evaluation import CurvePoint, CurveSelection, EvaluationCurves
 from .metrics import SPLITS
 
@@ -44,7 +46,32 @@ def registry_point(row: dict) -> CurvePoint:
     )
 
 
-def read_curves(path: Path, rows: list[dict], selection: CurveSelection) -> EvaluationCurves:
+TRAINING_FILES = {
+    "v1_no_ureg": ("v1", "stage3_agg_summary.csv"),
+    "v2_full_lightgnn": ("v2", "stage3_agg_v2_summary.csv"),
+}
+
+
+def training_csv_points(directory: Path, line: str, registered: list[CurvePoint]) -> list[CurvePoint]:
+    prefix, filename = TRAINING_FILES[line]
+    path = directory / filename
+    if not path.is_file():
+        return []
+    points = {point.model_key: point for point in registered}
+    for step, row in load_summary_csv(path).items():
+        key = f"{prefix}_prn{step:02d}"
+        existing = points.get(key) or CurvePoint(model_key=key, is_online_enabled=False, prn_step=step)
+        points[key] = CurvePoint.model_validate({
+            **existing.model_dump(), "recall20": row["recall20"], "ndcg20": row["ndcg20"],
+            "target_edge_ratio": fraction(row["csv_adj_pct"]), "target_emb_ratio": fraction(row["csv_emb_pct"]),
+            "recall_vs_teacher_pct": row["vs_teacher_pct"], "recall_vs_mid_teacher_pct": row["vs_mid_teacher_pct"],
+        })
+    return list(points.values())
+
+
+def read_curves(
+    path: Path, rows: list[dict], selection: CurveSelection, training_root: Path | None = None,
+) -> EvaluationCurves:
     lines = LINES if selection == "all" else (selection,)
     series = {line: [] for line in lines}
     baselines = {}
@@ -59,6 +86,12 @@ def read_curves(path: Path, rows: list[dict], selection: CurveSelection) -> Eval
                 line = "v2_full_lightgnn" if row["version_line"] == "v2_full" else row["version_line"]
                 if line in series:
                     series[line].append(registry_point(row))
+        if training_root is not None:
+            for line in lines:
+                checkpoints = training_csv_points(training_root, line, series[line])
+                if checkpoints:
+                    source = "training_csv"
+                    series[line] = checkpoints
     else:
         source = "pareto_json"
         payload = json.loads(content)

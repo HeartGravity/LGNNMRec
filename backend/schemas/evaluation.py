@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .movies import MovieSummary
 from .recommendations import ModelSummary, RankedMovie
@@ -47,7 +47,7 @@ class CurveBaselines(BaseModel):
 
 
 class EvaluationCurves(BaseModel):
-    source: Literal["pareto_json", "registry_fallback"]
+    source: Literal["pareto_json", "training_csv", "registry_fallback"]
     dataset: str
     metric_split: SplitDescription
     baselines: CurveBaselines
@@ -85,10 +85,38 @@ class RunHistory(BaseModel):
 
 
 class RankTiming(BaseModel):
-    top_k: int
-    samples: int
-    p50_ms: float
-    p95_ms: float
+    model_config = ConfigDict(allow_inf_nan=False)
+    top_k: int = Field(gt=0)
+    samples: int = Field(gt=0)
+    p50_ms: float = Field(ge=0)
+    p95_ms: float = Field(ge=0)
+
+
+BenchmarkSource = Literal["server_offline", "server_realtime", "mobile_edge"]
+
+
+class BenchmarkLog(BaseModel):
+    log_id: int
+    model_key: str
+    source: BenchmarkSource
+    device_name: str
+    created_at: datetime
+    protocol: str | None
+    split: EvaluationSplit | None
+    inference_latency_ms: float
+    cold_load_ms: float | None
+    peak_rss_mb: float | None
+    top20_jaccard: float | None
+    ranking: RankTiming | None
+
+
+class BenchmarkLogs(BaseModel):
+    items: list[BenchmarkLog]
+    total: int
+    page: int
+    page_size: int
+    devices: list[str]
+    protocols: list[str]
 
 
 class OfflineResult(BaseModel):
@@ -132,6 +160,8 @@ class ComparisonMovie(RankedMovie):
 class ComparisonModel(BaseModel):
     model_key: str
     inference_ms: float
+    preparation_ms: float
+    was_cached: bool
     metrics: list[UserAccuracyAtK]
     genre_counts: dict[str, int]
     items: list[ComparisonMovie]
@@ -180,5 +210,7 @@ class ModelExplanation(BaseModel):
     user_idx: int
     embedding_dim: int
     train_interaction_count: int
+    history_offset: int
+    history_limit: int
     edges: list[GraphEdge]
     initial_embeddings: list[InitialEmbedding]

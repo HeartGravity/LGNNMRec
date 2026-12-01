@@ -1,0 +1,69 @@
+.movie-search { position: relative; }
+.movie-search.hero-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 540px);
+  padding: 5px 5px 5px 17px;
+  border-color: rgb(255 255 255 / 55%);
+  border-radius: 11px;
+  color: #524751;
+  background: #fff8f0;
+  box-shadow: 0 8px 28px rgb(17 12 18 / 36%);
+  text-align: start;
+}
+.hero-search:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.hero-search > input {
+  flex: 1;
+  min-width: 0;
+  color: #251e24;
+  color-scheme: light;
+}
+.hero-search > input::placeholder { color: #72676c; }
+.hero-search > svg { flex: none; }
+.hero-search > button {
+  min-height: 43px;
+  padding-inline: 20px;
+  border-radius: 7px;
+  color: var(--ink);
+  background: var(--accent);
+  font-size: .94rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.hero-search > button:hover { background: var(--accent-bright); }
+@media (max-width: 560px) {
+  .movie-search.hero-search { gap: 8px; padding-inline-start: 10px; }
+  .hero-search > input { font-size: .92rem; }
+  .hero-search > button { padding-inline: 11px; }
+}
+.movie-search__results {
+  position: absolute;
+  z-index: 6;
+  inset: calc(100% + 8px) 0 auto;
+  min-width: min(245px, calc(100vw - 34px));
+  padding: 5px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  box-shadow: 0 15px 36px rgb(0 0 0 / 45%);
+}
+.header-search .movie-search__results { inset-inline: auto 0; }
+.movie-search__results p { padding: 7px 10px; font-size: .87rem; color: var(--muted); }
+.movie-search__results ul { max-height: min(295px, 45vh); overflow: auto; }
+.movie-search__results li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 38px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.movie-search__results li:hover, .movie-search__results li[aria-selected="true"] { background: var(--accent-surface); }
+.movie-search__results li > span { min-width: 0; }
+.movie-search__results :is(strong, small) { display: block; }
+.movie-search__results strong { font-size: .9rem; overflow-wrap: anywhere; }
+.movie-search__results small { font-size: .78rem; color: var(--muted); }

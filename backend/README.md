@@ -63,7 +63,7 @@ curl.exe "http://127.0.0.1:8000/api/v1/recommendations/dataset?user_idx=0&top_k=
 
 ## 结果展示与测评
 
-`/evaluation/compare` 为同一个 MovieLens 用户返回多个模型的 Top-N 电影卡片、逐条命中、题材计数、Recall/NDCG@20/40 和列表 Jaccard。默认对比教师与当前启用的默认模型，可重复传入 `model_key` 选择 2 到 4 个在线模型。Recall 和 NDCG 固定在 20 和 40 截断。Jaccard 使用本次展示的 Top-N 列表。多题材电影分别计入各题材，缺少对应切分标签的用户返回空值指标。
+`/evaluation/compare` 为同一个 MovieLens 用户返回多个模型的 Top-N 电影卡片、逐条命中、题材计数、Recall/NDCG@20/40 和列表 Jaccard。默认对比教师与当前启用的默认模型，可重复传入 `model_key` 选择 1 到 4 个在线模型。每个模型返回准备耗时、是否已驻留和实际排名耗时。Recall 和 NDCG 固定在 20 和 40 截断。Jaccard 使用本次展示的 Top-N 列表。多题材电影分别计入各题材，缺少对应切分标签的用户返回空值指标。
 
 `/evaluation/explanation` 读取模型实际导出的 FP16 图权重和初始嵌入。图数据展示用户近期训练电影与其双向权重，任意方向的权重非零即标为保留。嵌入数据包含该用户及前几部推荐电影的原始维度值和非零项数，可用于绘制热力图。
 
@@ -99,24 +99,27 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 | `POST /auth/login` | 使用 `email`、`password` 登录 |
 | `POST /auth/guest` | 创建访客并签发会话，可选 `display_name` |
 | `POST /auth/logout` | 注销当前令牌 |
-| `GET /me` · `PUT /me/onboarding` | 查询访问者和当前 Persona · 保存 `preferred_genres` |
+| `GET /me` · `PUT /me/onboarding` | 查询访问者和当前 Persona · 在同一事务保存 `preferred_genres`、可选的 `favorite_movie_ids` 及完成状态 |
 | `GET /me/profile/taste` | 需 Bearer。获取当前上下文的口味卡、分布、主创、活动时间线和高停留未评分影片 |
-| `GET /personas` · `PUT /me/context` | 列出预设 · 根据 `persona_app_user_id` 切换会话上下文，传 `null` 回到本人 |
+| `GET /personas` · `PUT /me/context` | 列出预设及其基准评分概览 · 根据 `persona_app_user_id` 切换会话上下文，传 `null` 回到本人 |
 | `GET /movies` · `GET /movies/genres` · `GET /movies/{movie_id}` | 电影组合筛选与排序、分页、题材列表和详情 |
 | `GET /movies/{movie_id}/similar` | 通过最终物品嵌入查找相似电影，目录外影片使用题材与热度 |
-| `GET /movies/trending` | 按 MovieLens 评分人数选取前 100 部电影，从其中有海报的影片随机返回最多 18 部，供门户首页展示 |
+| `GET /movies/trending` | 按 MovieLens 评分人数降序、电影 ID 升序返回前 10 部，支持 `limit=20` |
 | `POST /movies/{movie_id}/views` · `GET /me/history/views` | 记录一次浏览并查询当前上下文的浏览事件，可选 `dwell_seconds` |
-| `GET` / `PUT /me/movies/{movie_id}/preference` | 查询或整组替换应用评分、喜欢、不喜欢、已看、隐藏状态 |
+| `GET` / `PUT /me/movies/{movie_id}/preference` | 查询应用偏好和 Persona 基准评分，或整组替换应用反馈状态 |
 | `GET /me/history/interactions` | 查询当前上下文中的评分与观影交互 |
+| `GET /me/history/timeline` | 按当前会话和 Persona 分页合并可见反馈与浏览。支持 `all`、`favorites`、`negative`、`views`、`hidden` |
+| `PUT /movies/{movie_id}/views/{view_id}` | 将自己的浏览记录更新为累计前台停留秒数，重试与乱序请求保留较大值 |
 | `GET /dataset/users/ratings` | 按匿名 MovieLens `user_id` 或 `user_idx` 查询原始评分，可按 `split` 筛选 |
 | `GET /models` · `GET /models/{model_key}` | 查询模型登记、在线状态及加载状态 |
 | `POST /models/{model_key}/load` | 加载并预热指定的在线模型 |
 | `GET /recommendations/dataset` | 按 MovieLens `user_id` 或 `user_idx` 获取推荐，二者选一 |
-| `GET /me/recommendations` | 为当前账号、访客或已切换的 Persona 获取推荐 |
+| `GET /me/recommendations` | 为当前账号、访客或已切换的 Persona 获取推荐。Persona 可用 `include_test_hits=true` 标注当前 Top 20 的 `tstMat.pkl` 命中 |
 | `GET /evaluation/models` · `GET /evaluation/runs` | 测评看板数据和离线运行记录 |
+| `GET /evaluation/benchmarks` | 按来源、模型、设备与协议分页读取云端和端侧实测记录 |
 | `GET /evaluation/curves` | 读取训练阶段两条剪枝曲线和教师基线，附数据库中的实时在线标记 |
 | `GET /evaluation/compare` | 查看同一用户的模型排名、命中和推荐重合度 |
-| `GET /evaluation/explanation` | 查看训练交互的图权重及用户和电影的初始嵌入 |
+| `GET /evaluation/explanation` | 查看训练交互的图权重及初始嵌入，支持 `history_offset` 分页和 `include_embeddings=false` 仅取边 |
 
 - 电影搜索参数 `q` 匹配展示标题、原语标题和 MovieLens 标题，可叠加 `genre`、`year`、`model_only` 和下述筛选。`sort` 默认为 `popular`，使用训练数据的预聚合热度。原有 `newest`、`title` 和 `movie_id` 排序继续可用。
 - 分页参数为 `page` 和 `page_size`，默认 `1` 和 `20`，每页最多 `100` 条。响应包含 `items`、`page`、`page_size` 和 `total`。电影详情和交互路径使用原始 `movie_id`，`item_idx` 是供模型使用的下标，可能为空。
@@ -152,7 +155,7 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 
 `version_line` 取 `all`（默认）、`v1_no_ureg` 或 `v2_full_lightgnn`。服务先读取 `LIGHTGNN_CURVES_PATH` 指定的 JSON，默认使用模型根目录下的 `pareto_curve_data.json`。相对配置路径从项目根目录解析，修改配置后重启后端。文件格式对应仓库 `export_curves.py` 的 `build_pareto_json`。
 
-- 文件有效时返回 `source=pareto_json`。缺少文件时，从登记表生成 `source=registry_fallback`，只包含已登记的剪枝点。文件损坏或不可读时返回 503。
+- 文件有效时返回 `source=pareto_json`。默认导出文件缺失时，合并仓库的训练汇总 CSV 和登记表实际指标，返回 `source=training_csv`。显式指定的导出文件缺失或训练汇总不可用时可回退到登记点 `source=registry_fallback`。已存在的文件损坏或不可读时返回 503。
 - `dataset=ml-20m`，`metric_split` 与测评接口共用切分描述，训练选模指标对应 `tstMat.pkl`。`baselines` 固定提供 `teacher`、`mid_teacher` 两个键，缺少基线时值为 `null`。`series` 按所选版本返回数组，按 PRN 升序排列。登记值 `v2_full` 映射为 `v2_full_lightgnn`。
 - 两种来源共用 `model_key`、`prn_step`、`recall20`、`ndcg20` 与包体字段。实际及目标保留率均为 0–1，`*_mib` 为 MiB，`recall_vs_*_pct` 为相对基线百分比（100 表示持平）。缺测值返回 `null`。在线标记始终从数据库按模型键关联，未登记的导出点为 `false`。
 

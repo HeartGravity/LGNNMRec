@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from psycopg.errors import InsufficientPrivilege
-from pydantic import StringConstraints
+from pydantic import StringConstraints, ValidationError
 
 from ..core.database import DatabasePool
 from ..evaluation.curves import read_curves
@@ -15,13 +15,17 @@ from ..evaluation.metrics import CUTOFFS, SPLITS, ranking_metrics
 from ..inference.engine import ModelSpec, ModelUnavailable
 from ..inference.inspection import inspect_model
 from ..inference.manager import ModelManager
+from ..repositories.benchmarks import benchmark_logs
 from ..repositories.dataset import training_items
 from ..repositories.evaluation import evaluation_runs, labeled_items, load_run, training_history
 from ..repositories.models import find_model, list_models
 from ..repositories.movies import movies_by_item_index
-from ..schemas.common import DatasetUserId, DatasetUserIndex
+from ..schemas.common import DatasetUserId, DatasetUserIndex, PageNumber, PageSize
 from ..schemas.evaluation import (
     AccuracyAtK,
+    BenchmarkLog,
+    BenchmarkLogs,
+    BenchmarkSource,
     ComparisonModel,
     ComparisonMovie,
     CurveSelection,
@@ -35,6 +39,7 @@ from ..schemas.evaluation import (
     ModelExplanation,
     OfflineResult,
     PairOverlap,
+    RankTiming,
     RunHistory,
     UserComparison,
 )
@@ -45,7 +50,7 @@ from .model_dependencies import Models, model_summary, require_indexed_user, req
 
 router = APIRouter(prefix="/evaluation", tags=["evaluation"])
 CompareKey = Annotated[str, StringConstraints(min_length=1, max_length=120)]
-CompareKeys = Annotated[list[CompareKey] | None, Query(min_length=2, max_length=4)]
+CompareKeys = Annotated[list[CompareKey] | None, Query(min_length=1, max_length=4)]
 
 
 @router.get("/curves")
@@ -53,10 +58,35 @@ def pruning_curves(request: Request, pool: DatabasePool, version_line: CurveSele
     with pool.connection() as conn:
         rows = list_models(conn)
     try:
-        return read_curves(request.app.state.curves_path, rows, version_line)
+        return read_curves(request.app.state.curves_path, rows, version_line, request.app.state.curves_training_root)
     except (OSError, KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
         logging.getLogger("uvicorn.error").warning("Cannot read pruning curves: %s", exc)
         raise HTTPException(503, "Pruning curve data unavailable") from None
+
+
+BenchmarkFilter = Annotated[str | None, Query(min_length=1, max_length=160, pattern=r"^[^\x00]+$")]
+
+
+@router.get("/benchmarks")
+def benchmark_records(
+    pool: DatabasePool, source: BenchmarkSource = "server_offline", model_key: ModelChoice = None,
+    device: BenchmarkFilter = None, protocol: BenchmarkFilter = None,
+    page: PageNumber = 1, page_size: PageSize = 10,
+) -> BenchmarkLogs:
+    try:
+        with pool.connection() as conn:
+            rows, total, devices, protocols = benchmark_logs(conn, source, model_key, device, protocol, page_size, (page - 1) * page_size)
+    except InsufficientPrivilege:
+        raise HTTPException(503, "Apply db/migrations/002_benchmark_read.sql to query benchmark results") from None
+    items = []
+    for row in rows:
+        try:
+            row["ranking"] = RankTiming.model_validate(row["ranking"]) if row["ranking"] is not None else None
+        except ValidationError:
+            row["ranking"] = None
+        row["split"] = row["split"] if row["split"] in SPLITS else None
+        items.append(BenchmarkLog.model_validate(row))
+    return BenchmarkLogs(items=items, total=total, page=page, page_size=page_size, devices=devices, protocols=protocols)
 
 
 def describe_run(rows: list[dict]) -> EvaluationRun:
@@ -186,10 +216,19 @@ def compare(
     timings = {}
     rankings = {}
     for spec in specs:
-        model = manager.get(spec)
         started = perf_counter()
+        model = manager.cached(spec, touch=True)
+        was_cached = model is not None
+        if model is None:
+            model = manager.get(spec)
+        ranking_started = perf_counter()
         rankings[spec.key] = model.recommend_user(user["user_idx"], interactions["train"], max(top_k, *CUTOFFS))
-        timings[spec.key] = (perf_counter() - started) * 1000
+        timings[spec.key] = {
+            "inference_ms": (perf_counter() - ranking_started) * 1000,
+            "preparation_ms": (ranking_started - started) * 1000,
+            "was_cached": was_cached,
+        }
+        del model
     indices = sorted({index for ranking in rankings.values() for index, _ in ranking[:top_k]})
     with pool.connection() as conn:
         movies = movies_by_item_index(conn, indices)
@@ -206,7 +245,7 @@ def compare(
         ]
         histogram = Counter(genre for item in items for genre in set(item.movie.genres))
         results.append(ComparisonModel(
-            model_key=key, inference_ms=timings[key], genre_counts=dict(sorted(histogram.items())), items=items,
+            model_key=key, **timings[key], genre_counts=dict(sorted(histogram.items())), items=items,
             metrics=ranking_metrics([index for index, _ in ranking], truth),
         ))
     return UserComparison(
@@ -223,19 +262,26 @@ def explanation(
     user_idx: DatasetUserIndex = None,
     model_key: ModelChoice = None,
     history_limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    history_offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
     top_k: Annotated[int, Query(ge=1, le=12)] = 5,
+    include_embeddings: bool = True,
 ) -> ModelExplanation:
     with pool.connection() as conn:
         user = require_indexed_user(conn, user_id, user_idx)
         spec = ModelSpec.from_registry(require_online_model(find_model(conn, model_key), model_key))
         train = set(training_items(conn, user["user_id"]))
-        history = training_history(conn, user["user_id"], history_limit)
+        history = training_history(conn, user["user_id"], history_limit, history_offset)
 
-    model = manager.get(spec)
-    ranking = model.recommend_user(user["user_idx"], train, top_k)
+    recommended_indices = []
+    if include_embeddings:
+        model = manager.get(spec)
+        ranking = model.recommend_user(user["user_idx"], train, top_k)
+        recommended_indices = [index for index, _ in ranking]
     explained_indices = [row["item_idx"] for row in history]
-    recommended_indices = [index for index, _ in ranking]
-    weights, embeddings = inspect_model(spec, manager.root, user["user_idx"], explained_indices, recommended_indices)
+    weights, embeddings = inspect_model(
+        spec, manager.root, user["user_idx"], explained_indices, recommended_indices,
+        include_embeddings=include_embeddings,
+    )
     with pool.connection() as conn:
         indices = sorted(set(explained_indices + recommended_indices))
         rows = movies_by_item_index(conn, indices)
@@ -251,10 +297,12 @@ def explanation(
             movie_to_user_weight=movie_to_user, user_to_movie_weight=user_to_movie,
             retained=bool(movie_to_user or user_to_movie),
         ))
-    user_values = embeddings[user["user_idx"]]
-    vectors = [InitialEmbedding(
-        kind="user", index=user["user_idx"], values=user_values, nonzero=sum(value != 0 for value in user_values),
-    )]
+    vectors = []
+    if include_embeddings:
+        user_values = embeddings[user["user_idx"]]
+        vectors.append(InitialEmbedding(
+            kind="user", index=user["user_idx"], values=user_values, nonzero=sum(value != 0 for value in user_values),
+        ))
     for index in recommended_indices:
         values = embeddings[spec.n_users + index]
         vectors.append(InitialEmbedding(
@@ -263,5 +311,5 @@ def explanation(
         ))
     return ModelExplanation(
         **user, model_key=spec.key, embedding_dim=spec.dim, train_interaction_count=len(train),
-        edges=edges, initial_embeddings=vectors,
+        history_offset=history_offset, history_limit=history_limit, edges=edges, initial_embeddings=vectors,
     )

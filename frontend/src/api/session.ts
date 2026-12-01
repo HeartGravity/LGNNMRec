@@ -72,9 +72,24 @@ export async function switchPersona(id: number | null) {
   if (token === session.token) session.me = me
 }
 
-export async function saveGenres(genres: string[]) {
+export async function enterAsGuest() {
+  if (session.me?.user.account_type === 'guest') {
+    if (session.me.persona) await switchPersona(null)
+    return
+  }
   const token = session.token
-  const me = await sessionApi<Me>('/me/onboarding', { method: 'PUT', body: { preferred_genres: genres } })
+  const guest = await api<SessionResponse>('/auth/guest', { method: 'POST' })
+  if (token === session.token) useSessionResponse(guest)
+}
+
+export async function enterPersona(id: number) {
+  if (!session.me) await enterAsGuest()
+  if (session.me?.persona?.app_user_id !== id) await switchPersona(id)
+}
+
+export async function saveOnboarding(genres: string[], favoriteMovieIds?: number[]) {
+  const token = session.token
+  const me = await sessionApi<Me>('/me/onboarding', { method: 'PUT', body: { preferred_genres: genres, favorite_movie_ids: favoriteMovieIds } })
   if (token === session.token) session.me = me
 }
 

@@ -22,7 +22,7 @@ class CatalogQuery(BaseModel):
     genre: Genre | None = None
     year: Year | None = None
     model_only: bool = False
-    sort: Literal["popular", "newest", "title", "movie_id", "rating", "hidden_gems", "runtime_asc"] = "popular"
+    sort: Literal["popular", "newest", "title", "movie_id", "rating", "hidden_gems", "runtime_asc", "relevance"] = "popular"
     page: PageNumber = 1
     page_size: PageSize = 20
     year_min: Year | None = None
@@ -51,6 +51,8 @@ class MovieSummary(BaseModel):
     title: str
     original_title: str
     movielens_title: str
+    title_zh: str | None = None
+    title_en: str | None = None
     release_year: int | None
     genres: list[str]
     poster_url: str | None

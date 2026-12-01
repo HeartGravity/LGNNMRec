@@ -10,9 +10,16 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 use([BarChart, HeatmapChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer])
 
 const props = defineProps<{ option: EChartsOption; label: string; height?: number }>()
+const emit = defineEmits<{ point: [string] }>()
 const container = ref<HTMLDivElement>()
 let chart: EChartsType | undefined
 let resize: ResizeObserver | undefined
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+function render() {
+  const option = reducedMotion.matches ? { ...props.option, animation: false } : props.option
+  chart?.setOption(option, { notMerge: true })
+}
 
 onMounted(() => {
   const element = container.value
@@ -22,13 +29,16 @@ onMounted(() => {
     if (chart) chart.resize()
     else {
       chart = init(element)
-      chart.setOption(props.option)
+      chart.on('click', event => { if (event.name) emit('point', event.name) })
+      render()
     }
   })
   resize.observe(element)
+  reducedMotion.addEventListener('change', render)
 })
-watch(() => props.option, (option) => { chart?.setOption(option, { notMerge: true }) })
+watch(() => props.option, render)
 onBeforeUnmount(() => {
+  reducedMotion.removeEventListener('change', render)
   resize?.disconnect()
   chart?.dispose()
 })

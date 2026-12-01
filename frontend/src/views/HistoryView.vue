@@ -1,81 +1,82 @@
 <script setup lang="ts">
-import { ElPagination } from 'element-plus'
-import { CalendarClock, History, ListChecks } from 'lucide-vue-next'
-import { ref, watch } from 'vue'
+import { ArrowDown, ScanFace, UsersRound } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { accountContext, session, sessionApi } from '../api/session'
-import type { InteractionEntry, Page, ViewEntry } from '../api/types'
-import { formatDate } from '../catalog'
-import PosterImage from '../components/PosterImage.vue'
+import type { TasteProfile } from '../api/archive'
+import { errorMessage } from '../api/client'
+import { preferenceRevision } from '../api/preferences'
+import { accountContext, enterAsGuest, session, sessionApi } from '../api/session'
+import ArchivePruning from '../components/ArchivePruning.vue'
+import ArchiveTimeline from '../components/ArchiveTimeline.vue'
 import RequestState from '../components/RequestState.vue'
+import { viewRevision } from '../composables/useMovieVisit'
 import { useRequest } from '../composables/useRequest'
+import './archive.css'
 
+const ArchiveTaste = defineAsyncComponent(() => import('../components/ArchiveTaste.vue'))
 const route = useRoute()
-const tab = ref<'views' | 'interactions'>('views')
-const page = ref(1)
-const pageSize = 12
-watch(accountContext, () => { page.value = 1 })
-const { data, loading, error, retry } = useRequest(
-  () => [accountContext.value, tab.value, page.value],
-  (signal) => accountContext.value
-    ? sessionApi<Page<ViewEntry | InteractionEntry>>(`/me/history/${tab.value}`, { signal, params: { page: page.value, page_size: pageSize } })
+const guestBusy = ref(false)
+const guestError = ref('')
+const identity = computed(() => session.me?.persona?.display_name || session.me?.user.display_name)
+const identityTag = computed(() => session.me?.persona?.persona_tag || (session.me?.user.account_type === 'guest' ? '访客' : '个人档案'))
+
+const report = useRequest(
+  () => [accountContext.value, preferenceRevision.value, viewRevision.value],
+  signal => accountContext.value
+    ? sessionApi<TasteProfile>('/me/profile/taste', { signal, params: { top_people: 5, top_unrated: 6 } })
     : Promise.resolve(null),
+  () => accountContext.value,
 )
 
-function setTab(value: 'views' | 'interactions') {
-  page.value = 1
-  tab.value = value
+async function openGuest() {
+  if (guestBusy.value) return
+  guestBusy.value = true
+  guestError.value = ''
+  try {
+    await enterAsGuest()
+  } catch (cause) {
+    guestError.value = errorMessage(cause, '暂时无法开启访客档案。')
+  } finally {
+    guestBusy.value = false
+  }
+}
+
+function jumpToTimeline() {
+  const heading = document.getElementById('archive-timeline-title')
+  heading?.focus({ preventScroll: true })
+  heading?.scrollIntoView({ block: 'start' })
 }
 </script>
 
 <template>
-  <section class="content-page">
-    <header class="page-heading">
-      <span class="section-icon"><History :size="20" /></span>
-      <h1>浏览历史</h1>
-      <p v-if="session.me" class="muted">当前档案 · {{ session.me.persona?.display_name || session.me.user.display_name }}</p>
-    </header>
-    <RequestState v-if="session.restoring" loading />
-    <RequestState v-else-if="!session.me" empty="登录或开启访客会话后，即可查看你的浏览和观影记录。">
-      <RouterLink class="button-primary" :to="{ name: 'account', query: { next: route.fullPath } }">登录或访客体验</RouterLink>
-    </RequestState>
-    <template v-else>
-      <div class="filter-pills history-tabs" aria-label="历史类型">
-        <button type="button" class="filter-pill" :class="{ active: tab === 'views' }" :aria-pressed="tab === 'views'" @click="setTab('views')">
-          <History :size="16" /> 浏览记录
-        </button>
-        <button type="button" class="filter-pill" :class="{ active: tab === 'interactions' }" :aria-pressed="tab === 'interactions'" @click="setTab('interactions')">
-          <ListChecks :size="16" /> 观影与评分
-        </button>
+  <div class="archive-page content-page">
+    <header class="archive-page__heading">
+      <div>
+        <div class="archive-page__title"><span class="section-icon"><ScanFace :size="22" aria-hidden="true" /></span><h1>观影档案</h1></div>
+        <p v-if="identity" class="archive-identity">{{ identity }} <span>{{ identityTag }}</span></p>
+        <p v-else class="muted">回顾电影、人和片刻，了解自己的观影口味。</p>
       </div>
-      <RequestState v-if="!data?.items.length" :loading="loading" :error="error" :empty="tab === 'views' ? '还没有浏览记录。打开一部电影即可添加记录。' : '还没有观影或评分记录。'" @retry="retry">
-        <RouterLink v-if="!loading && !error" class="button-subtle" :to="{ name: 'catalog' }">浏览电影库</RouterLink>
-      </RequestState>
-      <template v-else>
-        <ul class="history-list surface">
-          <li v-for="item in data.items" :key="'view_id' in item ? item.view_id : item.movie.movie_id">
-            <RouterLink :to="{ name: 'movie', params: { movieId: item.movie.movie_id } }" class="history-item">
-              <PosterImage :title="item.movie.title" :src="item.movie.poster_url" :alternate="item.movie.alternate_poster_url" />
-              <div class="history-title">
-                <strong>{{ item.movie.title }}</strong>
-                <span v-if="item.movie.original_title !== item.movie.title">{{ item.movie.original_title }}</span>
-              </div>
-              <div v-if="!('view_id' in item)" class="history-feedback">
-                <span v-if="item.rating !== null">{{ item.rating.toFixed(1) }} 分</span>
-                <span v-if="item.is_favorite">喜欢</span>
-                <span v-if="item.is_disliked">不喜欢</span>
-                <span v-if="item.watched_at">已看</span>
-              </div>
-              <time :datetime="'viewed_at' in item ? item.viewed_at : item.activity_at">
-                <CalendarClock :size="15" />{{ formatDate('viewed_at' in item ? item.viewed_at : item.activity_at) }}
-              </time>
-            </RouterLink>
-          </li>
-        </ul>
-        <div v-if="data.total > pageSize" class="pagination-wrap">
-          <ElPagination v-model:current-page="page" layout="prev, pager, next" :pager-count="5" :page-size="pageSize" :total="data.total" />
-        </div>
-      </template>
+      <button v-if="session.me" class="button-subtle" type="button" aria-controls="archive-timeline" @click="jumpToTimeline">
+        浏览足迹 <ArrowDown :size="16" aria-hidden="true" />
+      </button>
+    </header>
+
+    <RequestState v-if="session.restoring" loading />
+    <section v-else-if="!session.me" class="archive-signin surface" aria-labelledby="archive-signin-title">
+      <UsersRound :size="30" aria-hidden="true" />
+      <h2 id="archive-signin-title">开启你的观影档案</h2>
+      <p class="muted">登录或开启访客会话，开始记录浏览、喜欢和评分。</p>
+      <div class="archive-signin__actions">
+        <RouterLink class="button-primary" :to="{ name: 'account', query: { next: route.fullPath } }">登录 / 注册</RouterLink>
+        <button type="button" class="button-subtle" :disabled="guestBusy" @click="openGuest">以访客体验</button>
+      </div>
+      <p v-if="guestError" class="inline-error" role="alert">{{ guestError }}</p>
+    </section>
+    <template v-else>
+      <RequestState v-if="!report.data.value || report.error.value" :loading="report.loading.value" :error="report.error.value" @retry="report.retry" />
+      <ArchiveTaste v-else :report="report.data.value" />
+      <ArchivePruning v-if="session.me.persona" :persona="session.me.persona" />
+      <ArchiveTimeline />
     </template>
-  </section>
+  </div>
 </template>

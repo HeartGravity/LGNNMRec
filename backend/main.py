@@ -60,6 +60,7 @@ def create_app() -> FastAPI:
             app.state.model_manager = await run_in_threadpool(prepare_models, pool, config)
             configured = config.get("LIGHTGNN_CURVES_PATH")
             app.state.curves_path = ROOT / configured if configured else app.state.model_manager.root / "pareto_curve_data.json"
+            app.state.curves_training_root = None if configured else ROOT
             yield
         finally:
             await run_in_threadpool(pool.close)

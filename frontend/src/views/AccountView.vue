@@ -2,15 +2,16 @@
 import { ElButton, ElInput } from 'element-plus'
 import { UserRound } from 'lucide-vue-next'
 import BrandMark from '../components/BrandMark.vue'
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, errorMessage } from '../api/client'
-import { session, useSessionResponse } from '../api/session'
+import { enterAsGuest, session, useSessionResponse } from '../api/session'
 import type { SessionResponse } from '../api/types'
 
 const route = useRoute()
 const router = useRouter()
 const mode = ref<'login' | 'register'>('login')
+const switchingAccount = computed(() => route.query.mode === 'login' || route.query.mode === 'register')
 const pending = ref<'guest' | 'form' | null>(null)
 const error = ref('')
 const form = reactive({ display_name: '', email: '', password: '' })
@@ -25,21 +26,28 @@ function setMode(value: 'login' | 'register') {
   error.value = ''
 }
 
+watch(() => route.query.mode, value => setMode(value === 'register' ? 'register' : 'login'), { immediate: true })
+
 async function enter(guest = false) {
   if (pending.value) return
   pending.value = guest ? 'guest' : 'form'
   error.value = ''
   try {
-    const body = guest ? undefined : {
+    if (guest) {
+      await enterAsGuest()
+      await router.replace(next.value)
+      return
+    }
+    const body = {
       email: form.email.trim(),
       password: form.password,
       ...(mode.value === 'register' ? { display_name: form.display_name.trim() } : {}),
     }
-    if (!guest && mode.value === 'register' && !form.display_name.trim()) {
+    if (mode.value === 'register' && !form.display_name.trim()) {
       error.value = '请输入昵称。'
       return
     }
-    const result = await api<SessionResponse>(`/auth/${guest ? 'guest' : mode.value}`, { method: 'POST', body })
+    const result = await api<SessionResponse>(`/auth/${mode.value}`, { method: 'POST', body })
     useSessionResponse(result)
     form.password = ''
     await router.replace(next.value)
@@ -59,7 +67,7 @@ async function enter(guest = false) {
   <section class="auth-layout">
     <div class="auth-panel">
       <BrandMark class="auth-icon" />
-      <template v-if="session.me">
+      <template v-if="session.me && !switchingAccount">
         <h1>欢迎，{{ session.me.user.display_name }}</h1>
         <RouterLink class="button-primary" :to="next">继续浏览</RouterLink>
       </template>

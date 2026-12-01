@@ -1,11 +1,12 @@
 import os
 import tempfile
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.core.database import get_db
+from backend.core.database import get_db, get_pool
+from psycopg.types.json import Jsonb
 from backend.api.model_dependencies import get_manager
 from backend.inference.manager import ModelManager
 from backend.main import create_app
@@ -99,6 +100,140 @@ class IncrementalApiTests(unittest.TestCase):
         self.switch(actor, None)
         self.assertEqual(self.get_json(path + "?top_people=1&top_unrated=1", headers=actor), own)
 
+    def test_timeline_filters_restore_and_dwell_are_isolated(self):
+        actor, other = self.actor(), self.actor()
+        path = "me/history/timeline"
+        self.preference(actor, 1, rating=4.5, is_favorite=True, watched=True)
+        self.preference(actor, 2, rating=2)
+        self.preference(actor, 3, is_disliked=True)
+        created = self.client.post("movies/4/views", headers=actor, json={"persona_app_user_id": None})
+        self.assertEqual(created.status_code, 201)
+        view_id = created.json()["view_id"]
+        dwell = f"movies/4/views/{view_id}"
+        self.assertEqual(self.client.put(dwell, headers=other, json={"dwell_seconds": 99}).status_code, 404)
+        for seconds in (35, 12):
+            self.assertEqual(self.client.put(dwell, headers=actor, json={"dwell_seconds": seconds}).status_code, 204)
+        visits = self.get_json(path, headers=actor, params={"filter": "views"})
+        self.assertEqual(visits["items"][0]["dwell_seconds"], 35)
+        self.assertEqual(self.get_json(path, headers=actor)["total"], 4)
+        self.assertEqual(self.get_json(path, headers=actor, params={"page": 2, "page_size": 2})["total"], 4)
+        for name, ids in [("favorites", {1}), ("negative", {2, 3}), ("hidden", set())]:
+            data = self.get_json(path, headers=actor, params={"filter": name})
+            self.assertEqual({entry["movie"]["movie_id"] for entry in data["items"]}, ids)
+
+        persona = self.get_json("personas")[0]["app_user_id"]
+        self.switch(actor, persona)
+        self.switch(other, persona)
+        self.assertEqual(self.client.post("movies/4/views", headers=actor, json={"persona_app_user_id": None}).status_code, 409)
+        self.assertEqual(self.client.put(dwell, headers=actor, json={"dwell_seconds": 44}).status_code, 204)
+        self.assertEqual(self.get_json(path, headers=actor, params={"filter": "views"})["total"], 0)
+        original = self.get_json(path, headers=actor, params={"page_size": 1})["items"][0]
+        movie_id = original["movie"]["movie_id"]
+        self.preference(actor, movie_id, rating=4.5, is_hidden=True, watched=True)
+        self.view(actor, movie_id, 60)
+        hidden = self.get_json(path, headers=actor, params={"filter": "hidden"})
+        self.assertEqual(hidden["total"], 1)
+        self.assertTrue(hidden["items"][0]["has_override"])
+        self.assertTrue(hidden["items"][0]["is_hidden"])
+        self.assertEqual(hidden["items"][0]["override_rating"], 4.5)
+        self.assertEqual(self.get_json(path, headers=actor, params={"filter": "views"})["total"], 0)
+        self.assertEqual(self.get_json(path, headers=other, params={"filter": "hidden"})["total"], 0)
+
+        self.preference(actor, movie_id, rating=4.5, watched=True, is_hidden=False)
+        restored = self.get_json(f"me/movies/{movie_id}/preference", headers=actor)
+        self.assertEqual(restored["rating"], 4.5)
+        self.assertIsNotNone(restored["watched_at"])
+        self.assertEqual(self.get_json(path, headers=actor, params={"filter": "views"})["total"], 1)
+        self.preference(actor, movie_id)
+        cleared = self.get_json(f"me/movies/{movie_id}/preference", headers=actor)
+        self.assertIsNone(cleared["updated_at"])
+        self.assertEqual(cleared["baseline_rating"], original["rating"])
+        self.switch(actor, None)
+        self.assertEqual(self.get_json(path, headers=actor, params={"filter": "views"})["items"][0]["dwell_seconds"], 44)
+
+    def test_onboarding_and_persona_hits_use_current_recommendation_list(self):
+        class TransactionPool:
+            def connection(inner_self):
+                return nullcontext(self.conn)
+
+        with patch.dict(self.app.dependency_overrides, {get_pool: TransactionPool}):
+            actor = self.actor()
+            preferences = {"preferred_genres": ["Animation"], "favorite_movie_ids": [1]}
+            bad = self.client.put("me/onboarding", headers=actor, json={**preferences, "favorite_movie_ids": [1, 2147483647]})
+            self.assertEqual(bad.status_code, 422)
+            self.assertFalse(self.get_json("me", headers=actor)["user"]["onboarding_completed"])
+            self.preference(actor, 1, rating=3.5, watched=True, is_disliked=True)
+            for _ in range(2):
+                saved = self.client.put("me/onboarding", headers=actor, json=preferences)
+                self.assertEqual(saved.status_code, 200, saved.text)
+                self.assertTrue(saved.json()["user"]["onboarding_completed"])
+            preferred = self.get_json("me/movies/1/preference", headers=actor)
+            self.assertTrue(preferred["is_favorite"] and preferred["watched_at"])
+            self.assertFalse(preferred["is_disliked"])
+            self.assertEqual(preferred["rating"], 3.5)
+            personal = self.get_json("me/recommendations", headers=actor, params={"include_test_hits": True})
+            self.assertEqual(personal["strategy"], "cold_start_graph")
+            self.assertEqual(personal["seed_count"], 1)
+            self.assertIsNone(personal["test_evaluation"])
+
+            persona = self.get_json("personas")[0]
+            self.switch(actor, persona["app_user_id"])
+            default = self.get_json("me/recommendations", headers=actor)
+            removed = default["items"][0]["movie"]["movie_id"]
+            self.preference(actor, removed, is_hidden=True)
+            tested = self.get_json("me/recommendations", headers=actor, params={"include_test_hits": True})
+            rows = self.conn.execute("""
+                SELECT r.movie_id FROM lightgnn.ratings r JOIN lightgnn.movies m USING (movie_id)
+                WHERE r.user_id = %s AND r.model_split = 'test' AND m.item_idx IS NOT NULL
+            """, (persona["movielens_user_id"],)).fetchall()
+            truth = {row["movie_id"] for row in rows}
+            self.assertNotIn(removed, {item["movie"]["movie_id"] for item in tested["items"]})
+            self.assertEqual([item["hit"] for item in tested["items"]],
+                             [item["movie"]["movie_id"] in truth if truth else None for item in tested["items"]])
+            self.assertEqual(tested["test_evaluation"]["relevant_count"], len(truth))
+            self.assertEqual(tested["test_evaluation"]["hits"], sum(item["hit"] is True for item in tested["items"]))
+            self.assertEqual(tested["test_evaluation"]["cutoff"], 20)
+
+    def test_benchmark_filters_and_comparison_timing(self):
+        self.conn.execute("""
+            INSERT INTO lightgnn.benchmark_logs
+                (source, model_key, device_name, inference_latency_ms, payload)
+            VALUES ('mobile_edge', 'v2_prn11', 'integration-test-device', 2.5, %s)
+        """, (Jsonb({"protocol": "integration-test-protocol", "ranking": {"p50_ms": "invalid"}, "unrelated": "private"}),))
+
+        class TransactionPool:
+            def connection(inner_self):
+                return nullcontext(self.conn)
+
+        with patch.dict(self.app.dependency_overrides, {get_pool: TransactionPool}):
+            data = self.get_json("evaluation/benchmarks", params={
+                "source": "mobile_edge", "model_key": "v2_prn11", "device": "integration-test-device",
+                "protocol": "integration-test-protocol",
+            })
+            self.assertEqual(data["total"], 1)
+            self.assertIn("integration-test-device", data["devices"])
+            self.assertEqual(data["items"][0]["inference_latency_ms"], 2.5)
+            self.assertIsNone(data["items"][0]["ranking"])
+            self.assertNotIn("payload", data["items"][0])
+        chosen = ["v2_prn11", "00_teacher_l6", "v2_prn12", "v2_prn10"]
+        for keys in (chosen[:1], chosen):
+            result = self.get_json("evaluation/compare", params={"user_idx": 0, "model_key": keys})
+            self.assertEqual([model["model_key"] for model in result["models"]], keys)
+            self.assertEqual(len(result["overlaps"]), len(keys) * (len(keys) - 1) // 2)
+            self.assertTrue(all(model["preparation_ms"] >= 0 and model["inference_ms"] >= 0 for model in result["models"]))
+        self.assertEqual(self.client.get("evaluation/compare", params={"user_idx": 0, "model_key": chosen[:1] * 2}).status_code, 422)
+
+    def test_explanation_paginates_training_edges_without_embeddings(self):
+        query = {"user_idx": 0, "history_limit": 3, "include_embeddings": "false"}
+        first = self.get_json("evaluation/explanation", params=query)
+        second = self.get_json("evaluation/explanation", params={**query, "history_offset": 3})
+        combined = self.get_json("evaluation/explanation", params={**query, "history_limit": 6})
+        self.assertEqual(first["edges"] + second["edges"], combined["edges"])
+        self.assertEqual(second["history_offset"], 3)
+        self.assertEqual(second["history_limit"], 3)
+        self.assertGreater(combined["train_interaction_count"], 6)
+        self.assertEqual(combined["initial_embeddings"], [])
+
     def test_catalog_filters_and_sorts(self):
         legacy = self.get_json("movies?q=Toy+Story&genre=Animation&year=1995&model_only=true&sort=title&page_size=1")
         self.assertEqual(set(legacy), {"items", "page", "page_size", "total"})
@@ -126,6 +261,41 @@ class IncrementalApiTests(unittest.TestCase):
             self.assertEqual(keys, sorted(keys))
         for query in ("year_min=2000&year_max=1999", "min_runtime=100&max_runtime=99", "min_rating=6"):
             self.assertEqual(self.client.get("movies?" + query).status_code, 422)
+
+    def test_home_rank_hero_material_and_persona_summaries(self):
+        expected = self.conn.execute("""
+            SELECT movie_id FROM lightgnn.movie_stats WHERE rating_count > 0
+            ORDER BY rating_count DESC, movie_id LIMIT 20
+        """).fetchall()
+        top = [row["movie_id"] for row in expected]
+        for limit in (10, 20, 20):
+            movies = self.get_json("movies/trending", params={"limit": limit})
+            self.assertEqual([movie["movie_id"] for movie in movies], top[:limit])
+        self.assertEqual(self.client.get("movies/trending?limit=11").status_code, 422)
+
+        movie = self.get_json("movies/1")
+        self.assertIn("title_en", movie)
+        for query in ("Toy Story", movie["title_zh"]):
+            if query:
+                result = self.get_json("movies", params={"q": query, "sort": "relevance", "page_size": 6})
+                self.assertEqual(result["items"][0]["movie_id"], 1)
+        persona = self.get_json("personas")[0]
+        history = self.get_json("dataset/users/ratings", params={
+            "user_id": persona["movielens_user_id"], "page_size": 1,
+        })
+        self.assertEqual(persona["history_summary"]["rating_count"], history["total"])
+        rated = history["items"][0]
+        actor = self.actor()
+        self.switch(actor, persona["app_user_id"])
+        path = f'me/movies/{rated["movie"]["movie_id"]}/preference'
+        before = self.get_json(path, headers=actor)
+        self.assertIsNone(before["rating"])
+        self.assertEqual(before["baseline_rating"], rated["rating"])
+        self.preference(actor, rated["movie"]["movie_id"], rating=4.5, is_hidden=True)
+        after = self.get_json(path, headers=actor)
+        self.assertEqual(after["baseline_rating"], rated["rating"])
+        self.assertEqual(after["rating"], 4.5)
+        self.assertTrue(after["is_hidden"])
 
     def test_curve_sources(self):
         data = self.get_json("evaluation/curves")

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 
 from ..core.authentication import PROFILE_COLUMNS, CurrentSession, authentication_required, password_hasher
 from ..core.database import Database
-from ..schemas.accounts import Context, Guest, Login, Me, Onboarding, Persona, Profile, Register, SessionResponse
+from ..schemas.accounts import Context, Guest, Login, Me, Onboarding, Persona, PersonaPreview, Profile, Register, SessionResponse
 
 
 auth_router = APIRouter(prefix="/auth", tags=["accounts"])
@@ -109,9 +109,21 @@ def load_persona(conn: Database, persona_id: int | None) -> Persona | None:
 
 
 @persona_router.get("")
-def list_personas(conn: Database) -> list[Persona]:
-    rows = conn.execute(PERSONAS + " ORDER BY p.app_user_id").fetchall()
-    return [Persona.model_validate(row) for row in rows]
+def list_personas(conn: Database) -> list[PersonaPreview]:
+    rows = conn.execute(
+        f"""
+        WITH presets AS ({PERSONAS})
+        SELECT p.*, to_jsonb(history) AS history_summary
+        FROM presets AS p
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS rating_count, avg(rating)::float8 AS avg_rating,
+                   min(rated_at) AS first_rated_at, max(rated_at) AS last_rated_at
+            FROM lightgnn.ratings WHERE user_id = p.movielens_user_id
+        ) AS history
+        ORDER BY p.app_user_id
+        """
+    ).fetchall()
+    return [PersonaPreview.model_validate(row) for row in rows]
 
 
 @me_router.get("")
@@ -146,6 +158,26 @@ def onboard(body: Onboarding, conn: Database, session: CurrentSession) -> Me:
         ).fetchall()
         if not set(genres) <= {row["genre"] for row in valid_genres}:
             raise HTTPException(422, "Use a genre from GET /api/v1/movies/genres")
+    favorites = list(dict.fromkeys(body.favorite_movie_ids))
+    if favorites:
+        if session.persona_id is not None:
+            raise HTTPException(409, "Choose favorite films in your personal context")
+        eligible = conn.execute(
+            "SELECT count(*) AS count FROM lightgnn.movies WHERE movie_id = ANY(%s) AND item_idx IS NOT NULL",
+            (favorites,),
+        ).fetchone()["count"]
+        if eligible != len(favorites):
+            raise HTTPException(422, "Favorite films must be in the model catalog")
+        conn.execute(
+            """
+            INSERT INTO lightgnn.app_movie_preferences AS p (app_user_id, movie_id, is_favorite)
+            SELECT %s, movie_id, true FROM unnest(%s::integer[]) AS movie_id ORDER BY movie_id
+            ON CONFLICT ON CONSTRAINT app_movie_preferences_context_key DO UPDATE
+            SET is_favorite = true, is_disliked = false, updated_at = now()
+            WHERE NOT p.is_favorite OR p.is_disliked
+            """,
+            (session.user.app_user_id, favorites),
+        )
     user = conn.execute(
         f"""
         UPDATE lightgnn.app_users SET preferred_genres = %s, onboarding_completed = true

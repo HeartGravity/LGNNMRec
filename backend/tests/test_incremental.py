@@ -61,6 +61,17 @@ class IncrementalTests(unittest.TestCase):
                 CatalogQuery(**bad)
         self.assertEqual(CatalogQuery(year=2000, year_min=2000, year_max=2000).year, 2000)
 
+    def test_both_training_csv_curves_work_without_exported_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            curves = read_curves(Path(temp) / "missing.json", [], "all", ROOT)
+        self.assertEqual(curves.source, "training_csv")
+        self.assertEqual([len(points) for points in curves.series.values()], [12, 12])
+        for points in curves.series.values():
+            self.assertEqual(points[0].target_edge_ratio, 1.0)
+            self.assertIsNotNone(points[0].recall20)
+            self.assertIsNone(points[0].disk_fp16_mib)
+            self.assertFalse(points[0].is_online_enabled)
+
     def test_real_export_format_and_registry_flag(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

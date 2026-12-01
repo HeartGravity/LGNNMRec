@@ -10,26 +10,54 @@ MOVIE_COLUMNS = sql.SQL("""
 """)
 
 
+# Use the same TMDB identity checks as movie_display when exposing locale aliases.
+MOVIE_LOCALES = sql.SQL("""
+    LEFT JOIN LATERAL (
+        SELECT NULLIF(btrim(zh.title), '') AS title_zh,
+               NULLIF(btrim(en.title), '') AS title_en
+        FROM lightgnn.movies AS film
+        LEFT JOIN lightgnn.movie_metadata AS zh
+          ON zh.provider = 'tmdb' AND zh.language = 'zh-CN' AND zh.fetch_status = 'ok'
+          AND zh.provider_movie_id = coalesce(film.resolved_tmdb_id, film.tmdb_id)::text
+          AND (film.imdb_id IS NULL OR zh.response_imdb_id = film.imdb_id
+               OR (film.resolved_tmdb_id IS NULL AND zh.response_imdb_id IS NULL))
+        LEFT JOIN lightgnn.movie_metadata AS en
+          ON en.provider = 'tmdb' AND en.language = 'en-US' AND en.fetch_status = 'ok'
+          AND en.provider_movie_id = coalesce(film.resolved_tmdb_id, film.tmdb_id)::text
+          AND (film.imdb_id IS NULL OR en.response_imdb_id = film.imdb_id
+               OR (film.resolved_tmdb_id IS NULL AND en.response_imdb_id IS NULL))
+        WHERE film.movie_id = display.movie_id
+    ) AS localized ON true
+""")
+
+
 MOVIE_ORDER = {
     "popular": "popularity_score DESC", "newest": "release_year DESC NULLS LAST",
     "title": "title ASC", "movie_id": "movie_id ASC",
     "rating": "ml_avg_rating DESC NULLS LAST, ml_rating_count DESC",
     "hidden_gems": "ml_avg_rating DESC, tmdb_rating DESC NULLS LAST, ml_rating_count DESC",
     "runtime_asc": "runtime_minutes ASC NULLS LAST, popularity_score DESC",
+    "relevance": "popularity_score DESC",
 }
 
 
+def prefix_pattern(term: str) -> str:
+    return term.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+
+
 def contains_pattern(term: str) -> str:
-    return "%" + term.strip().replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+    return "%" + prefix_pattern(term)
 
 
 def catalog_page(conn: Connection, query: CatalogQuery) -> tuple[list[dict], int]:
     filters = []
     params = []
-    if query.q and query.q.strip():
+    term = (query.q or "").strip()
+    if term:
         filters.append(sql.SQL("""(title ILIKE %s ESCAPE '!' OR original_title ILIKE %s ESCAPE '!'
-                                     OR movielens_title ILIKE %s ESCAPE '!')"""))
-        params.extend([contains_pattern(query.q)] * 3)
+                                     OR movielens_title ILIKE %s ESCAPE '!'
+                                     OR localized.title_en ILIKE %s ESCAPE '!')"""))
+        params.extend([contains_pattern(term)] * 4)
     for value, condition in (
         (query.genre, "genres @> ARRAY[%s]::text[]"), (query.year, "release_year = %s"),
         (query.year_min, "release_year >= %s"), (query.year_max, "release_year <= %s"),
@@ -50,14 +78,28 @@ def catalog_page(conn: Connection, query: CatalogQuery) -> tuple[list[dict], int
         filters.append(sql.SQL("ml_rating_count >= 50"))
     if query.sort == "hidden_gems":
         filters.append(sql.SQL("ml_avg_rating >= 3.85 AND ml_rating_count BETWEEN 100 AND 3000"))
-    source = sql.SQL(" FROM lightgnn.movie_display")
-    if filters:
-        source += sql.SQL(" WHERE ") + sql.SQL(" AND ").join(filters)
-    total = conn.execute(sql.SQL("SELECT count(*) AS total") + source, params).fetchone()["total"]
+    source = sql.SQL(" FROM lightgnn.movie_display AS display")
+    where = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(filters) if filters else sql.SQL("")
+    count_source = source + MOVIE_LOCALES if term else source
+    total = conn.execute(sql.SQL("SELECT count(*) AS total") + count_source + where, params).fetchone()["total"]
+    order = sql.SQL(MOVIE_ORDER[query.sort])
+    order_params = ()
+    if term and query.sort == "relevance":
+        order = sql.SQL("""
+            CASE
+                WHEN lower(%s) IN (lower(title), lower(original_title), lower(localized.title_en)) THEN 0
+                WHEN title ILIKE %s ESCAPE '!' OR original_title ILIKE %s ESCAPE '!'
+                  OR movielens_title ILIKE %s ESCAPE '!' OR localized.title_en ILIKE %s ESCAPE '!' THEN 1
+                ELSE 2
+            END, popularity_score DESC
+        """)
+        order_params = (term, *([prefix_pattern(term)] * 4))
+
     rows = conn.execute(
-        sql.SQL("SELECT ") + MOVIE_COLUMNS + source
-        + sql.SQL(" ORDER BY {}, movie_id LIMIT %s OFFSET %s").format(sql.SQL(MOVIE_ORDER[query.sort])),
-        (*params, query.page_size, (query.page - 1) * query.page_size),
+        sql.SQL("SELECT ") + MOVIE_COLUMNS + sql.SQL(", localized.title_zh, localized.title_en")
+        + source + MOVIE_LOCALES + where
+        + sql.SQL(" ORDER BY {}, movie_id LIMIT %s OFFSET %s").format(order),
+        (*params, *order_params, query.page_size, (query.page - 1) * query.page_size),
     ).fetchall()
     return rows, total
 
@@ -86,20 +128,18 @@ def genre_neighbors(conn: Connection, movie_id: int, genres: list[str], limit: i
     ).fetchall()
 
 
-def trending_movies(conn: Connection) -> list[dict]:
+def trending_movies(conn: Connection, limit: int) -> list[dict]:
     return conn.execute(
         sql.SQL("""
             WITH most_rated AS (
-                SELECT movie_id FROM lightgnn.movie_stats
+                SELECT movie_id, rating_count FROM lightgnn.movie_stats
                 WHERE rating_count > 0
                 ORDER BY rating_count DESC, movie_id
-                LIMIT 100
+                LIMIT %s
             )
             SELECT {} FROM most_rated JOIN lightgnn.movie_display USING (movie_id)
-            WHERE poster_url IS NOT NULL OR alternate_poster_url IS NOT NULL
-            ORDER BY random()
-            LIMIT 18
-        """).format(MOVIE_COLUMNS)
+            ORDER BY most_rated.rating_count DESC, movie_id
+        """).format(MOVIE_COLUMNS), (limit,),
     ).fetchall()
 
 

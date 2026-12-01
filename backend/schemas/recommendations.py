@@ -23,6 +23,7 @@ class ModelSummary(BaseModel):
     emb_preserve_ratio: float
     edge_preserve_ratio: float
     disk_fp16_mb: float | None
+    mobile_item_sparse_mb: float | None = None
     is_loaded: bool = False
     artifact_load_ms: float | None = None
     propagation_ms: float | None = None
@@ -32,6 +33,17 @@ class RankedMovie(BaseModel):
     rank: int
     score: float
     movie: MovieSummary
+    hit: bool | None = None
+
+
+class TestEvaluation(BaseModel):
+    split: Literal["test"] = "test"
+    source_file: Literal["tstMat.pkl"] = "tstMat.pkl"
+    cutoff: int
+    evaluated_items: int
+    relevant_count: int
+    hits: int
+    hit_at_k: bool | None
 
 
 class Recommendation(BaseModel):
@@ -43,3 +55,4 @@ class Recommendation(BaseModel):
     top_k: int
     inference_ms: float | None = None
     items: list[RankedMovie]
+    test_evaluation: TestEvaluation | None = None

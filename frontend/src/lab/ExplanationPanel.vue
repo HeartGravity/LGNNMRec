@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import { api } from '../api/client'
 import { formatDate, genreLabel } from '../catalog'
 import PosterImage from '../components/PosterImage.vue'
+import RequestState from '../components/RequestState.vue'
+import { useRequest } from '../composables/useRequest'
 import ChartSurface from './charts/ChartSurface.vue'
 import { heatmap } from './charts/options'
 import { integer, number, percent } from './format'
@@ -11,10 +14,18 @@ const TrainingGraph = defineAsyncComponent(() => import('./charts/TrainingGraph.
 const props = defineProps<{ explanation: Explanation; modelName: string }>()
 const mode = ref<'all' | 'retained' | 'pruned'>('all')
 const activeMovie = ref<number | null>(null)
-const retainedCount = computed(() => props.explanation.edges.filter((edge) => edge.retained).length)
-const shown = computed(() => (
-  mode.value === 'all' ? props.explanation.edges : props.explanation.edges.filter((edge) => edge.retained === (mode.value === 'retained'))
-))
+const offset = ref(props.explanation.history_offset)
+watch(() => props.explanation, value => { offset.value = value.history_offset; mode.value = 'all' })
+const later = useRequest(() => [props.explanation, offset.value], signal => {
+  const { user_idx, model_key, history_limit, history_offset } = props.explanation
+  return offset.value === history_offset ? Promise.resolve(null) : api<Explanation>('/evaluation/explanation', {
+    signal, params: { user_idx, model_key, history_limit, history_offset: offset.value, include_embeddings: false },
+  })
+})
+const page = computed(() => offset.value === props.explanation.history_offset ? props.explanation : later.data.value)
+const edges = computed(() => page.value?.edges ?? [])
+const retainedCount = computed(() => edges.value.filter(edge => edge.retained).length)
+const shown = computed(() => mode.value === 'all' ? edges.value : edges.value.filter(edge => edge.retained === (mode.value === 'retained')))
 const selected = computed(() => shown.value.find((edge) => edge.movie.movie_id === activeMovie.value))
 const heatOption = computed(() => heatmap(props.explanation))
 const portal = import.meta.env.BASE_URL
@@ -27,21 +38,29 @@ watch(shown, (edges) => {
 <template>
   <section class="lab-analysis-section" aria-labelledby="explanation-title">
     <div class="lab-section-head">
-      <div><h2 id="explanation-title">图与嵌入解释</h2><p>{{ modelName }} · 用户索引 {{ explanation.user_idx }}</p></div>
+      <div><h2 id="explanation-title">{{ explanation.initial_embeddings.length ? '图与嵌入解释' : '图剪枝解释' }}</h2><p>{{ modelName }} · 用户索引 {{ explanation.user_idx }}</p></div>
     </div>
     <article class="lab-card lab-graph-card">
       <div class="lab-card__header">
         <div>
           <h3>训练交互子图</h3>
-          <p>最近 {{ explanation.edges.length }} 条训练交互，共 {{ integer.format(explanation.train_interaction_count) }} 条。点击电影节点查看权重。</p>
+          <p v-if="edges.length">第 {{ integer.format(offset + 1) }}–{{ integer.format(offset + edges.length) }} 条，共 {{ integer.format(explanation.train_interaction_count) }} 条训练交互。点击电影节点查看权重。</p>
+          <p v-else>共 {{ integer.format(explanation.train_interaction_count) }} 条训练交互。</p>
         </div>
         <div class="lab-pills" aria-label="图边筛选">
-          <button type="button" :aria-pressed="mode === 'all'" @click="mode = 'all'">全部 {{ explanation.edges.length }}</button>
+          <button type="button" :aria-pressed="mode === 'all'" @click="mode = 'all'">全部 {{ edges.length }}</button>
           <button type="button" :aria-pressed="mode === 'retained'" @click="mode = 'retained'">保留 {{ retainedCount }}</button>
-          <button type="button" :aria-pressed="mode === 'pruned'" @click="mode = 'pruned'">剪除 {{ explanation.edges.length - retainedCount }}</button>
+          <button type="button" :aria-pressed="mode === 'pruned'" @click="mode = 'pruned'">剪除 {{ edges.length - retainedCount }}</button>
         </div>
       </div>
-      <div class="lab-graph-layout" :class="{ 'lab-graph-layout--empty': !shown.length }">
+      <div v-if="explanation.train_interaction_count > explanation.history_limit" class="lab-pills lab-graph-pages" aria-label="训练子图分页">
+        <button type="button" :disabled="offset === 0 || (!page && later.loading.value)"
+          @click="offset = Math.max(0, offset - explanation.history_limit)">上一组训练边</button>
+        <button type="button" :disabled="offset + explanation.history_limit >= explanation.train_interaction_count || (!page && later.loading.value)"
+          @click="offset += explanation.history_limit">下一组训练边</button>
+      </div>
+      <RequestState v-if="!page" :loading="later.loading.value" :error="later.error.value" @retry="later.retry" />
+      <div v-else class="lab-graph-layout" :class="{ 'lab-graph-layout--empty': !shown.length }">
         <div>
           <TrainingGraph v-if="shown.length" :edges="shown" :active="activeMovie" @select="activeMovie = $event" />
           <p v-else class="lab-chart-empty">当前筛选下没有训练边。</p>

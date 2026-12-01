@@ -17,6 +17,7 @@ def inspect_model(
     user_idx: int,
     training_indices: list[int],
     recommendation_indices: list[int],
+    *, include_embeddings: bool = True,
 ) -> tuple[dict[int, tuple[float, float]], dict[int, list[float]]]:
     if not 0 <= user_idx < spec.n_users or any(
         not 0 <= item < spec.n_items for item in (*training_indices, *recommendation_indices)
@@ -33,6 +34,8 @@ def inspect_model(
             )
             for item in training_indices
         }
+        if not include_embeddings:
+            return weights, {}
         del adjacency
         pointers, indices, values = csr_parts(pack, "emb", (nodes, spec.dim))
         embeddings = {}

@@ -1,0 +1,108 @@
+:root {
+  --body-font: "Inter", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --display-font: "Baskervville", Georgia, "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --bg: #0B0C10;
+  --surface: #14161D;
+  --surface-raised: #1C1F29;
+  --line: rgb(255 255 255 / 8%);
+  --line-strong: rgb(255 255 255 / 17%);
+  --text: #f4f3f2;
+  --text-soft: #d0ced2;
+  --muted: #aaa9b4;
+  --glass: rgb(11 12 16 / 82%);
+  --glass-field: rgb(28 31 41 / 70%);
+  --accent: #ffb578;
+  --accent-bright: #ffd2a8;
+  --accent-surface: #312319;
+  --accent-line: #805839;
+  --accent-glow: rgb(255 181 120 / 16%);
+  --ink: #2b180b;
+  --algorithm: #8be0f1;
+  --algorithm-bright: #b9f0fb;
+  --algorithm-surface: #162733;
+  --algorithm-line: #2d5264;
+  --violet: #bca9ff;
+  --violet-surface: #262138;
+  --violet-line: #51416e;
+  --rating: #f4ca82;
+  --error: #ffada6;
+  --success: #91e1bc;
+  --header-offset: 72px;
+  font-family: var(--body-font);
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--text);
+  font-synthesis: none;
+  scroll-padding-top: calc(var(--header-offset) + 12px);
+}
+
+:root[data-theme="lab"] {
+  --display-font: var(--body-font);
+  --accent: var(--algorithm);
+  --accent-bright: var(--algorithm-bright);
+  --accent-surface: var(--algorithm-surface);
+  --accent-line: var(--algorithm-line);
+  --accent-glow: rgb(139 224 241 / 16%);
+  --ink: #0c222a;
+  font-variant-numeric: tabular-nums;
+}
+
+:root.dark {
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: var(--accent-bright);
+  --el-color-primary-light-5: color-mix(in srgb, var(--accent) 65%, var(--surface));
+  --el-color-primary-light-7: color-mix(in srgb, var(--accent) 42%, var(--surface));
+  --el-color-primary-light-8: color-mix(in srgb, var(--accent) 22%, var(--surface));
+  --el-color-primary-light-9: var(--accent-surface);
+  --el-color-primary-dark-2: color-mix(in srgb, var(--accent) 88%, var(--ink));
+  --el-color-danger: var(--error);
+  --el-color-success: var(--success);
+  --el-border-color: var(--line-strong);
+  --el-border-color-light: var(--line);
+  --el-border-color-lighter: var(--line);
+  --el-border-color-extra-light: var(--line);
+  --el-fill-color-blank: var(--surface);
+  --el-fill-color: var(--surface-raised);
+  --el-fill-color-light: var(--surface-raised);
+  --el-bg-color: var(--surface);
+  --el-bg-color-page: var(--bg);
+  --el-bg-color-overlay: var(--surface-raised);
+  --el-text-color-primary: var(--text);
+  --el-text-color-regular: var(--text-soft);
+  --el-text-color-secondary: var(--muted);
+  --el-text-color-placeholder: var(--muted);
+  --el-mask-color: rgb(11 12 16 / 72%);
+  --el-border-radius-base: 8px;
+}
+
+.glass-header {
+  position: sticky;
+  z-index: 40;
+  inset-block-start: 0;
+  background: var(--glass);
+  border-bottom: 1px solid var(--line);
+  backdrop-filter: blur(16px);
+}
+
+.glass-search {
+  border: 1px solid var(--line-strong);
+  background: var(--glass-field);
+  color: var(--muted);
+  backdrop-filter: blur(16px);
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.glass-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.glass-search input {
+  color: var(--text);
+  background: transparent;
+  outline: none;
+}
+
+.glass-search input::placeholder {
+  color: var(--muted);
+}

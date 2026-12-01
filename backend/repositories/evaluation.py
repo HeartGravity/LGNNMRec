@@ -20,7 +20,7 @@ def labeled_items(conn: Connection, user_id: int, split: str) -> dict[str, set[i
     return result
 
 
-def training_history(conn: Connection, user_id: int, limit: int) -> list[dict]:
+def training_history(conn: Connection, user_id: int, limit: int, offset: int = 0) -> list[dict]:
     return conn.execute(
         """
         SELECT m.item_idx, r.rating, r.rated_at
@@ -28,9 +28,9 @@ def training_history(conn: Connection, user_id: int, limit: int) -> list[dict]:
         JOIN lightgnn.movies AS m USING (movie_id)
         WHERE r.user_id = %s AND r.model_split = 'train' AND m.item_idx IS NOT NULL
         ORDER BY r.rated_at DESC, r.movie_id DESC
-        LIMIT %s
+        LIMIT %s OFFSET %s
         """,
-        (user_id, limit),
+        (user_id, limit, offset),
     ).fetchall()
 
 

@@ -11,6 +11,8 @@ export interface Movie {
   title: string
   original_title: string
   movielens_title: string
+  title_zh?: string | null
+  title_en?: string | null
   release_year: number | null
   genres: string[]
   poster_url: string | null
@@ -18,16 +20,22 @@ export interface Movie {
   ml_rating_count: number
   ml_avg_rating: number | null
   popularity_score: number
+  runtime_minutes: number | null
+  directors: string[]
+  tmdb_rating: number | null
+  backdrop_path: string | null
 }
 
 export interface MovieDetail extends Movie {
   overview: string | null
   release_date: string | null
-  runtime_minutes: number | null
-  directors: string[]
   cast_names: string[]
-  tmdb_rating: number | null
-  backdrop_path: string | null
+}
+
+export interface SimilarMovies {
+  model_key: string | null
+  source: 'model' | 'genre_fallback'
+  items: { movie: Movie; similarity_score: number }[]
 }
 
 export interface Profile {
@@ -46,6 +54,15 @@ export interface Persona {
   persona_desc: string | null
   movielens_user_id: number
   user_idx: number
+}
+
+export interface PersonaPreview extends Persona {
+  history_summary: {
+    rating_count: number
+    avg_rating: number | null
+    first_rated_at: string | null
+    last_rated_at: string | null
+  }
 }
 
 export interface Me {
@@ -77,6 +94,10 @@ export interface Preference {
   updated_at: string | null
 }
 
+export interface PreferenceDetail extends Preference {
+  baseline_rating: number | null
+}
+
 export interface ViewEntry {
   view_id: number
   movie: Movie
@@ -96,7 +117,17 @@ export interface Recommendation {
   strategy: 'dataset' | 'cold_start_graph' | 'popular'
   model_key: string | null
   seed_count: number
-  items: { rank: number; score: number; movie: Movie }[]
+  inference_ms?: number | null
+  items: { rank: number; score: number; movie: Movie; hit?: boolean | null }[]
+  test_evaluation?: {
+    split: 'test'
+    source_file: 'tstMat.pkl'
+    cutoff: number
+    evaluated_items: number
+    relevant_count: number
+    hits: number
+    hit_at_k: boolean | null
+  } | null
 }
 
 export interface ModelSummary {
@@ -107,5 +138,8 @@ export interface ModelSummary {
   is_online_enabled: boolean
   is_default: boolean
   disk_fp16_mb: number | null
+  mobile_item_sparse_mb?: number | null
+  prn_step: number | null
+  version_line: string
 }
 

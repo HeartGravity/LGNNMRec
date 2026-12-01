@@ -1,12 +1,13 @@
 from time import perf_counter
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
+from psycopg import sql
 
 from ..core.database import Database, DatabasePool
 from ..inference.engine import ModelSpec, ModelUnavailable
 from ..repositories.models import find_model
-from ..repositories.movies import catalog_page, genre_neighbors, movies_by_item_index, trending_movies
+from ..repositories.movies import MOVIE_LOCALES, catalog_page, genre_neighbors, movies_by_item_index, trending_movies
 from ..schemas.common import Page
 from ..schemas.movies import CatalogQuery, MovieDetail, MovieId, MovieSummary, SimilarMovie, SimilarMovies
 from ..schemas.recommendations import ModelChoice
@@ -33,14 +34,15 @@ def list_genres(conn: Database) -> list[str]:
 
 
 @router.get("/trending")
-def list_trending_movies(conn: Database) -> list[MovieSummary]:
-    return trending_movies(conn)
+def list_trending_movies(conn: Database, limit: Literal["10", "20"] = "10") -> list[MovieSummary]:
+    return trending_movies(conn, int(limit))
 
 
 @router.get("/{movie_id}")
 def movie_detail(movie_id: MovieId, conn: Database) -> MovieDetail:
     row = conn.execute(
-        "SELECT * FROM lightgnn.movie_display WHERE movie_id = %s",
+        sql.SQL("SELECT display.*, localized.* FROM lightgnn.movie_display AS display")
+        + MOVIE_LOCALES + sql.SQL(" WHERE display.movie_id = %s"),
         (movie_id,),
     ).fetchone()
     if row is None:

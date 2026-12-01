@@ -1,6 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
+
+from fastapi import Path
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -9,11 +11,18 @@ from .movies import MovieSummary
 
 
 Split = Literal["train", "valid", "test", "unassigned"]
+TimelineFilter = Literal["all", "favorites", "negative", "views", "hidden"]
+ViewId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 ALLOWED_RATINGS = {Decimal(step) / 2 for step in range(1, 11)}
 
 
 class ViewCreate(InputModel):
     dwell_seconds: int | None = Field(default=None, ge=0, le=2_147_483_647)
+    persona_app_user_id: int | None = Field(default=None, gt=0, le=9_223_372_036_854_775_807)
+
+
+class DwellWrite(InputModel):
+    dwell_seconds: int = Field(ge=0, le=2_147_483_647)
 
 
 class MovieView(BaseModel):
@@ -62,6 +71,10 @@ class Preference(BaseModel):
     updated_at: datetime | None = None
 
 
+class PreferenceDetail(Preference):
+    baseline_rating: float | None = None
+
+
 class InteractionHistoryItem(BaseModel):
     movie: MovieSummary
     rating: float | None
@@ -69,6 +82,21 @@ class InteractionHistoryItem(BaseModel):
     watched_at: datetime | None
     is_favorite: bool
     is_disliked: bool
+
+
+class TimelineEntry(BaseModel):
+    movie: MovieSummary
+    kind: Literal["view", "interaction"]
+    view_id: int | None
+    event_at: datetime
+    rating: float | None
+    watched_at: datetime | None
+    is_favorite: bool
+    is_disliked: bool
+    has_override: bool
+    override_rating: float | None
+    is_hidden: bool
+    dwell_seconds: int | None
 
 
 class DatasetRating(BaseModel):
