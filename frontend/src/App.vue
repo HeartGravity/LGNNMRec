@@ -3,7 +3,7 @@ import { FlaskConical } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { loadModels } from './api/models'
-import { restoreSession } from './api/session'
+import { restoreSession, session } from './api/session'
 import BrandMark from './components/BrandMark.vue'
 import IdentityMenu from './components/IdentityMenu.vue'
 import MovieSearch from './components/MovieSearch.vue'
@@ -27,10 +27,13 @@ const current = computed(() => route.name === 'movie' ? 'catalog' : route.name)
 function focusSearch(event: KeyboardEvent) {
   if (event.target instanceof Element && event.target.closest('[role="dialog"]')) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-    const input = document.getElementById('movie-search')
-    if (!input) return
+    const search = document.getElementById('movie-search')
+    const trigger = document.getElementById('home-search-trigger')
+    if (!search && !trigger) return
     event.preventDefault()
-    input.focus()
+    if (home.value) window.scrollTo({ top: 0, behavior: 'instant' })
+    if (search?.getClientRects().length) search.focus()
+    else trigger?.click()
   }
 }
 
@@ -43,11 +46,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch))
 </script>
 
 <template>
-  <header class="site-header glass-header">
+  <header class="site-header glass-header" :class="{ 'site-header--home': home }">
     <div class="app-frame header-inner">
       <RouterLink class="wordmark" :to="{ name: 'home' }" aria-label="LGNNMRec 首页">
         <BrandMark />
-        <span>LGNN<span class="wordmark-accent">MRec</span></span>
+        <span class="wordmark-name">LGNN<span class="wordmark-accent">MRec</span></span>
       </RouterLink>
 
       <nav class="site-nav" aria-label="主导航">
@@ -60,9 +63,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', focusSearch))
       <div class="header-actions">
         <MovieSearch v-if="!home" />
         <div class="header-end">
-          <IdentityMenu @error="identityError = $event" />
-          <a class="lab-entry" :href="labUrl" aria-label="算法实验室">
-            <FlaskConical :size="16" aria-hidden="true" /><span>算法实验室</span>
+          <IdentityMenu v-if="!home || session.me" @error="identityError = $event" />
+          <a class="lab-entry" :href="labUrl" aria-label="算法实验室" title="算法实验室">
+            <FlaskConical :size="home ? 20 : 16" aria-hidden="true" /><span v-if="!home">算法实验室</span>
           </a>
         </div>
       </div>

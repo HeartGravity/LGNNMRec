@@ -2,17 +2,17 @@
 .movie-search.hero-search {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: min(100%, 540px);
-  padding: 5px 5px 5px 17px;
-  border-color: rgb(255 255 255 / 55%);
-  border-radius: 11px;
-  color: #524751;
-  background: #fff8f0;
+  gap: 8px;
+  width: min(100%, 460px);
+  padding: 4px;
+  border-color: rgb(255 255 255 / 35%);
+  border-radius: 999px;
+  color: #56494a;
+  background: #fbf3ea;
   box-shadow: 0 8px 28px rgb(17 12 18 / 36%);
   text-align: start;
 }
-.hero-search:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.hero-search:focus-within { outline: 1px solid var(--accent); outline-offset: 3px; }
 .hero-search > input {
   flex: 1;
   min-width: 0;
@@ -20,22 +20,21 @@
   color-scheme: light;
 }
 .hero-search > input::placeholder { color: #72676c; }
-.hero-search > svg { flex: none; }
 .hero-search > button {
-  min-height: 43px;
-  padding-inline: 20px;
-  border-radius: 7px;
+  display: grid;
+  flex: 0 0 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 50%;
+}
+.hero-search > .hero-search__back:hover { background: #eadfd5; }
+.hero-search > .hero-search__submit {
   color: var(--ink);
   background: var(--accent);
-  font-size: .94rem;
-  font-weight: 750;
-  white-space: nowrap;
 }
-.hero-search > button:hover { background: var(--accent-bright); }
+.hero-search > .hero-search__submit:hover { background: var(--accent-bright); }
 @media (max-width: 560px) {
-  .movie-search.hero-search { gap: 8px; padding-inline-start: 10px; }
   .hero-search > input { font-size: .92rem; }
-  .hero-search > button { padding-inline: 11px; }
 }
 .movie-search__results {
   position: absolute;
@@ -50,6 +49,7 @@
   box-shadow: 0 15px 36px rgb(0 0 0 / 45%);
 }
 .header-search .movie-search__results { inset-inline: auto 0; }
+.hero-search .movie-search__results { inset-block-start: calc(100% + 62px); }
 .movie-search__results p { padding: 7px 10px; font-size: .87rem; color: var(--muted); }
 .movie-search__results ul { max-height: min(295px, 45vh); overflow: auto; }
 .movie-search__results li {

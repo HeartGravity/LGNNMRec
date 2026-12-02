@@ -7,6 +7,7 @@ import type { Movie, Page, PersonaPreview } from '../api/types'
 import FilmRail from '../components/FilmRail.vue'
 import HomeSpotlight from '../components/HomeSpotlight.vue'
 import RequestState from '../components/RequestState.vue'
+import TrendingCarousel from '../components/TrendingCarousel.vue'
 import { useRequest } from '../composables/useRequest'
 import type { EvaluationDashboard } from '../lab/types'
 import { labUrl } from '../router'
@@ -15,8 +16,18 @@ import './home.css'
 const { data: trending, loading: trendingLoading, error: trendingError, retry: retryTrending } = useRequest(
   () => 'trending', signal => api<Movie[]>('/movies/trending', { signal, params: { limit: 20 } }),
 )
-const showTop20 = ref(false)
-const popular = computed(() => (trending.value ?? []).slice(0, showTop20.value ? 20 : 10))
+const posterCatalog = useRequest(() => 'home-posters', signal => api<Page<Movie>>('/movies', {
+  signal, params: { sort: 'rating', has_poster: true, page_size: 80 },
+}))
+const topFilms = computed(() => (trending.value ?? []).slice(0, 10))
+const wallFilms = computed(() => {
+  if (trendingLoading.value || posterCatalog.loading.value) return []
+  const mostRated = trending.value ?? []
+  const rankedIds = new Set(mostRated.map(movie => movie.movie_id))
+  const extra = (posterCatalog.data.value?.items ?? []).filter(movie => !rankedIds.has(movie.movie_id))
+    .sort((left, right) => right.ml_rating_count - left.ml_rating_count || left.movie_id - right.movie_id)
+  return [...mostRated, ...extra]
+})
 
 const { data: personas, loading: personasLoading, error: personasError, retry: retryPersonas } = useRequest(
   () => 'personas', signal => api<PersonaPreview[]>('/personas', { signal }),
@@ -88,15 +99,10 @@ const metrics = computed(() => {
 </script>
 
 <template>
-  <HomeSpotlight :films="trending || []" />
+  <HomeSpotlight :films="wallFilms" />
+  <TrendingCarousel :movies="topFilms" :loading="trendingLoading" :error="trendingError" @retry="retryTrending" />
 
   <div class="app-frame home-discovery">
-    <FilmRail id="trending" :title="`热门电影 · Top ${showTop20 ? 20 : 10}`" description="按 MovieLens 评分人数排序" :movies="popular"
-      :loading="trendingLoading" :error="trendingError" ranked @retry="retryTrending">
-      <button v-if="(trending?.length ?? 0) > 10" class="home-section-link" type="button" @click="showTop20 = !showTop20">
-        {{ showTop20 ? '收起至 Top 10' : '查看 Top 20' }}
-      </button>
-    </FilmRail>
     <FilmRail id="hidden-gems" title="口碑遗珠" description="MovieLens 均分至少 3.85，评分人数 100–3,000" :movies="gems.data.value?.items || []"
       :loading="gems.loading.value" :error="gems.error.value" @retry="gems.retry" />
     <FilmRail id="decade-classics" title="经典年代漫游" :movies="classics.data.value?.items || []"

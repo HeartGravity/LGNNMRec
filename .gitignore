@@ -4,6 +4,7 @@ logs
 outModels
 .env
 ori_data
+__pycache__
 db/__pycache__/
 db/.cache/
 backend/**/__pycache__/

@@ -6,7 +6,7 @@ import MovieCard from './MovieCard.vue'
 import RequestState from './RequestState.vue'
 
 const props = defineProps<{
-  id: string; title: string; description?: string; movies: Movie[]; ranked?: boolean;
+  id: string; title: string; description?: string; movies: Movie[];
   loading?: boolean; error?: string; empty?: string
 }>()
 const emit = defineEmits<{ retry: [] }>()
@@ -60,11 +60,9 @@ function turn(direction: number) {
         </button>
       </div>
     </header>
-    <ol v-if="movies.length" :id="`${id}-films`" ref="rail" class="film-rail__track"
-      :class="{ 'film-rail__track--ranked': ranked }" @scroll.passive="measure">
-      <li v-for="(movie, index) in movies" :key="movie.movie_id" :class="{ 'film-rail__rank-item': ranked }">
-        <span v-if="ranked" class="film-rail__rank" :class="{ 'film-rail__rank--double': index >= 9 }" aria-hidden="true">{{ index + 1 }}</span>
-        <MovieCard :movie="movie" :eager="ranked && index < 2" curated />
+    <ol v-if="movies.length" :id="`${id}-films`" ref="rail" class="film-rail__track" @scroll.passive="measure">
+      <li v-for="movie in movies" :key="movie.movie_id">
+        <MovieCard :movie="movie" curated />
       </li>
     </ol>
     <div v-else-if="loading" class="film-rail__loading" role="status" aria-label="正在加载电影">

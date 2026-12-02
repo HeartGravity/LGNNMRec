@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Search } from 'lucide-vue-next'
+import { ArrowLeft, Search } from 'lucide-vue-next'
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api/client'
@@ -9,10 +9,12 @@ import { movieLocation } from '../movieLocation'
 import './movieSearch.css'
 
 defineProps<{ prominent?: boolean }>()
+defineEmits<{ back: [] }>()
 const route = useRoute()
 const router = useRouter()
 const listId = useId()
 const field = ref<HTMLFormElement>()
+const input = ref<HTMLInputElement>()
 const term = ref('')
 const matches = ref<Movie[]>([])
 const activeIndex = ref(-1)
@@ -21,6 +23,7 @@ const dismissed = ref(false)
 const loading = ref(false)
 const open = computed(() => focused.value && !dismissed.value && term.value.trim().length > 0 && (loading.value || matches.value.length > 0))
 const optionId = (index: number) => `${listId}-${index}`
+defineExpose({ focus: () => input.value?.focus({ preventScroll: true }) })
 
 watch(() => route.query.q, q => {
   term.value = typeof q === 'string' ? q : ''
@@ -79,14 +82,17 @@ async function navigate(event: KeyboardEvent) {
 <template>
   <form ref="field" class="glass-search movie-search" :class="prominent ? 'hero-search' : 'header-search'"
     role="search" aria-label="搜索电影" @submit.prevent="submit" @focusout="closeWhenLeaving">
-    <Search aria-hidden="true" :size="prominent ? 22 : 17" />
-    <input id="movie-search" v-model="term" type="search" role="combobox" aria-autocomplete="list" maxlength="120"
+    <button v-if="prominent" class="hero-search__back" type="button" aria-label="收起搜索" @click="$emit('back')">
+      <ArrowLeft :size="19" aria-hidden="true" />
+    </button>
+    <Search v-else aria-hidden="true" :size="17" />
+    <input id="movie-search" ref="input" v-model="term" type="search" role="combobox" aria-autocomplete="list" maxlength="120"
       aria-label="搜索片名" aria-keyshortcuts="Control+k Meta+k" autocomplete="off"
       :aria-expanded="open" :aria-controls="open ? listId : undefined"
       :aria-activedescendant="open && activeIndex >= 0 ? optionId(activeIndex) : undefined"
       :placeholder="prominent ? '输入中文或英文片名…' : '搜索电影…'"
       @focus="focused = true" @click="dismissed = false" @input="dismissed = false" @keydown="navigate" />
-    <button v-if="prominent" type="submit">搜索电影</button>
+    <button v-if="prominent" class="hero-search__submit" type="submit" aria-label="提交搜索"><Search :size="20" aria-hidden="true" /></button>
     <button v-else type="submit" aria-label="提交搜索"><span aria-hidden="true">搜索</span></button>
     <div v-if="open" class="movie-search__results">
       <p v-if="loading" role="status">正在搜索…</p>
