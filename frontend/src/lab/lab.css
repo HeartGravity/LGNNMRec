@@ -1,12 +1,4 @@
 .lab-frame { width: min(calc(100% - 88px), 1296px); margin-inline: auto; }
-:root[data-theme="lab"] { --header-offset: 69px; }
-.lab-header__inner { min-height: 69px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 19px; }
-.lab-header .wordmark { justify-self: start; }
-.lab-portal-link { justify-self: end; min-height: 37px; font-weight: 600; font-size: .87rem; background: var(--surface); }
-.lab-nav { display: inline-flex; gap: 4px; background: var(--bg); padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
-.lab-nav a { display: inline-flex; gap: 8px; align-items: center; color: var(--muted); border: 1px solid transparent; border-radius: 7px; padding: 7px 13px; white-space: nowrap; font-size: .88rem; font-weight: 650; }
-.lab-nav a:hover { color: var(--text); }
-.lab-nav a[aria-current="page"] { color: var(--accent-bright); background: var(--accent-surface); border-color: var(--accent-line); }
 .lab-main { padding-block: 30px 62px; }
 .lab-heading { min-height: 107px; display: flex; gap: 18px; align-items: center; justify-content: space-between; padding: 21px 24px; margin-bottom: 31px; border: 1px solid var(--line); border-radius: 15px; background: radial-gradient(ellipse at right top, var(--accent-surface), transparent 53%), var(--surface); }
 .lab-heading__copy { display: flex; align-items: center; gap: 16px; }
@@ -123,12 +115,6 @@
   .lab-frame { width: calc(100% - 52px); }
   .lab-ranking-list a { grid-template-columns: 18px 29px minmax(50px, 1fr) auto 51px; gap: 6px; padding-inline: 4px; }
 }
-@media (max-width: 900px) {
-  :root[data-theme="lab"] { --header-offset: 110px; }
-  .lab-header__inner { grid-template-columns: minmax(0, 1fr) auto; min-height: 60px; padding-top: 11px; row-gap: 8px; }
-  .lab-nav { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; margin-bottom: 9px; }
-  .lab-nav a { flex: 1; justify-content: center; }
-}
 @media (max-width: 760px) {
   .lab-frame { width: calc(100% - 28px); }
   .lab-main { padding-top: 16px; }
@@ -200,8 +186,5 @@
   .lab-ab-form .button-primary { justify-self: end; }
 }
 @media (max-width: 495px) {
-  .lab-nav { gap: 2px; padding: 3px; }
-  .lab-nav a { flex: 1; font-size: .78rem; padding: 6px 3px; }
-  .lab-nav a svg { display: none; }
   .lab-curve-frontier { font-size: .78rem; }
 }

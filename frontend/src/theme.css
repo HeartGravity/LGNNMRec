@@ -27,7 +27,7 @@
   --rating: #f4ca82;
   --error: #ffada6;
   --success: #91e1bc;
-  --header-offset: 72px;
+  --header-offset: 54px;
   font-family: var(--body-font);
   color-scheme: dark;
   background: var(--bg);

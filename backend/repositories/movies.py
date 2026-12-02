@@ -137,7 +137,7 @@ def trending_movies(conn: Connection, limit: int) -> list[dict]:
                 ORDER BY rating_count DESC, movie_id
                 LIMIT %s
             )
-            SELECT {} FROM most_rated JOIN lightgnn.movie_display USING (movie_id)
+            SELECT {}, overview FROM most_rated JOIN lightgnn.movie_display USING (movie_id)
             ORDER BY most_rated.rating_count DESC, movie_id
         """).format(MOVIE_COLUMNS), (limit,),
     ).fetchall()

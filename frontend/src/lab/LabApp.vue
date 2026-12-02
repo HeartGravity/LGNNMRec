@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ChartNoAxesCombined, Clapperboard, Database, FlaskConical, Network, Split, Smartphone } from 'lucide-vue-next'
+import { Clapperboard, Database, FlaskConical } from 'lucide-vue-next'
 import { defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
-import BrandMark from '../components/BrandMark.vue'
+import SiteHeader from '../components/SiteHeader.vue'
 
 const CurvePanel = defineAsyncComponent(() => import('./CurvePanel.vue'))
 const BenchmarkPanel = defineAsyncComponent(() => import('./BenchmarkPanel.vue'))
@@ -9,10 +9,10 @@ const InferencePanel = defineAsyncComponent(() => import('./InferencePanel.vue')
 const GraphPanel = defineAsyncComponent(() => import('./GraphPanel.vue'))
 const DevicePanel = defineAsyncComponent(() => import('./DevicePanel.vue'))
 const panels = [
-  { id: 'evaluation', title: '压缩曲线', icon: ChartNoAxesCombined },
-  { id: 'inference', title: '在线 A/B', icon: Split },
-  { id: 'explanation', title: '图与嵌入', icon: Network },
-  { id: 'devices', title: '云端与端侧', icon: Smartphone },
+  { id: 'evaluation', title: '压缩曲线' },
+  { id: 'inference', title: '在线 A/B' },
+  { id: 'explanation', title: '图与嵌入' },
+  { id: 'devices', title: '云端与端侧' },
 ] as const
 type Panel = typeof panels[number]['id']
 const query = new URLSearchParams(location.search)
@@ -40,19 +40,16 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', showSection))
 </script>
 
 <template>
-  <header class="lab-header glass-header">
-    <div class="lab-frame lab-header__inner">
-      <a class="wordmark" :href="portal" aria-label="LGNNMRec 电影门户">
-        <BrandMark /><span>LGNN<span class="wordmark-accent">MRec</span></span>
+  <SiteHeader nav-label="实验室导航" :portal-href="portal">
+    <a v-for="item in panels" :key="item.id" :href="'#' + item.id" :aria-current="active === item.id ? 'page' : undefined">
+      {{ item.title }}
+    </a>
+    <template #actions>
+      <a class="header-icon" :href="portal" aria-label="电影门户" title="电影门户">
+        <Clapperboard :size="20" aria-hidden="true" />
       </a>
-      <nav class="lab-nav" aria-label="实验室导航">
-        <a v-for="item in panels" :key="item.id" :href="'#' + item.id" :aria-current="active === item.id ? 'page' : undefined">
-          <component :is="item.icon" :size="16" aria-hidden="true" /> {{ item.title }}
-        </a>
-      </nav>
-      <a class="lab-portal-link button-subtle" :href="portal"><Clapperboard :size="16" aria-hidden="true" /> 电影门户</a>
-    </div>
-  </header>
+    </template>
+  </SiteHeader>
 
   <main class="lab-frame lab-main">
     <div class="lab-heading">

@@ -9,7 +9,7 @@ from ..inference.engine import ModelSpec, ModelUnavailable
 from ..repositories.models import find_model
 from ..repositories.movies import MOVIE_LOCALES, catalog_page, genre_neighbors, movies_by_item_index, trending_movies
 from ..schemas.common import Page
-from ..schemas.movies import CatalogQuery, MovieDetail, MovieId, MovieSummary, SimilarMovie, SimilarMovies
+from ..schemas.movies import CatalogQuery, MovieDetail, MovieId, MovieSummary, SimilarMovie, SimilarMovies, TrendingMovie
 from ..schemas.recommendations import ModelChoice
 from .model_dependencies import Models, require_online_model
 
@@ -34,7 +34,7 @@ def list_genres(conn: Database) -> list[str]:
 
 
 @router.get("/trending")
-def list_trending_movies(conn: Database, limit: Literal["10", "20"] = "10") -> list[MovieSummary]:
+def list_trending_movies(conn: Database, limit: Literal["10", "20"] = "10") -> list[TrendingMovie]:
     return trending_movies(conn, int(limit))
 
 

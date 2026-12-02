@@ -26,6 +26,10 @@ export interface Movie {
   backdrop_path: string | null
 }
 
+export interface TrendingMovie extends Movie {
+  overview: string | null
+}
+
 export interface MovieDetail extends Movie {
   overview: string | null
   release_date: string | null

@@ -66,6 +66,10 @@ class MovieSummary(BaseModel):
     directors: list[str]
 
 
+class TrendingMovie(MovieSummary):
+    overview: str | None
+
+
 class MovieDetail(MovieSummary):
     overview: str | None
     release_date: date | None

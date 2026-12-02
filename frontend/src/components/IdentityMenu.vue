@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ElButton, ElDialog, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
-import { ChevronDown, Check, UserRound } from 'lucide-vue-next'
+import { Check, UserRound } from 'lucide-vue-next'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, errorMessage } from '../api/client'
@@ -100,11 +100,6 @@ async function saveGenresChoice() {
         <UserRound v-if="!self" :size="15" />
         <template v-else>{{ Array.from(name)[0] }}</template>
       </span>
-      <span class="identity-label">
-        <strong>{{ session.restoring ? '读取身份' : name }}</strong>
-        <small v-if="tag">{{ tag }}</small>
-      </span>
-      <ChevronDown :size="13" class="identity-chevron" aria-hidden="true" />
     </button>
 
     <template #dropdown>

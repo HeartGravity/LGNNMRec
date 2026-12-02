@@ -84,7 +84,7 @@ async function guest() {
     <header class="recommendation-heading">
       <div class="recommendation-heading__title">
         <span class="section-icon"><Sparkles :size="23" aria-hidden="true" /></span>
-        <div><h1>为你推荐</h1><p v-if="identity" class="muted">{{ identity }} <span v-if="session.me?.persona?.persona_tag">· {{ session.me.persona.persona_tag }}</span></p></div>
+        <div><h1>每日推荐</h1><p v-if="identity" class="muted">{{ identity }} <span v-if="session.me?.persona?.persona_tag">· {{ session.me.persona.persona_tag }}</span></p></div>
       </div>
       <span v-if="data?.strategy && !onboarding" class="recommendation-strategy">{{ strategies[data.strategy].name }}</span>
     </header>

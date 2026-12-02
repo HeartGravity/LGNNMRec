@@ -12,6 +12,7 @@ const searchOpen = ref(false)
 const search = ref<InstanceType<typeof MovieSearch>>()
 const searchTrigger = ref<HTMLButtonElement>()
 const posterCount = 40
+const logoPath = `${import.meta.env.BASE_URL}movie-graph-logo`
 
 function wallOrder(movieId: number) {
   return Math.imul(movieId ^ 0x19a4c2f, 0x45d9f3b) >>> 0
@@ -56,7 +57,15 @@ onDeactivated(() => { searchOpen.value = false })
     <div class="spotlight__shade" aria-hidden="true"></div>
 
     <div class="app-frame spotlight__inner">
-      <h1 id="spotlight-title">下一部，<span>看什么？</span></h1>
+      <div class="spotlight__heading">
+        <h1 id="spotlight-title">下一部，<span>看什么？</span></h1>
+        <Transition name="spotlight-logo">
+          <picture v-if="searchOpen" class="spotlight__logo" aria-hidden="true">
+            <source media="(prefers-reduced-motion: reduce)" :srcset="`${logoPath}.png`" />
+            <img :src="`${logoPath}-animated.gif`" alt="" width="512" height="512" decoding="async" />
+          </picture>
+        </Transition>
+      </div>
       <div class="spotlight__actions">
         <div class="spotlight__toolbar">
           <div class="spotlight__trigger-slot">
@@ -70,7 +79,7 @@ onDeactivated(() => { searchOpen.value = false })
           </div>
           <div v-if="!session.restoring" class="spotlight__access">
             <RouterLink v-if="session.me" :to="{ name: 'recommendations' }">
-              <Ticket :size="16" aria-hidden="true" /> 为你推荐
+              <Ticket :size="16" aria-hidden="true" /> 每日推荐
             </RouterLink>
             <RouterLink v-else :to="{ name: 'account', query: { next: '/' } }">
               <Ticket :size="16" aria-hidden="true" /> 登录 / 注册
