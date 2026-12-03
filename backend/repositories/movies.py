@@ -156,7 +156,7 @@ def movies_by_item_index(conn: Connection, indices: list[int]) -> dict[int, dict
 def movie_feedback(conn: Connection, app_user_id: int, persona_id: int | None) -> list[dict]:
     return conn.execute(
         """
-        SELECT p.movie_id, m.item_idx, p.is_hidden, p.is_disliked, p.is_favorite, p.rating
+        SELECT p.movie_id, m.item_idx, p.is_hidden, p.is_disliked, p.is_favorite, p.rating, p.watched_at
         FROM lightgnn.app_movie_preferences AS p
         JOIN lightgnn.movies AS m USING (movie_id)
         WHERE p.app_user_id = %s AND p.persona_app_user_id IS NOT DISTINCT FROM %s

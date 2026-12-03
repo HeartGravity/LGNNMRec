@@ -115,6 +115,8 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 | `POST /models/{model_key}/load` | 加载并预热指定的在线模型 |
 | `GET /recommendations/dataset` | 按 MovieLens `user_id` 或 `user_idx` 获取推荐，二者选一 |
 | `GET /me/recommendations` | 为当前账号、访客或已切换的 Persona 获取推荐。Persona 可用 `include_test_hits=true` 标注当前 Top 20 的 `tstMat.pkl` 命中 |
+| `GET /me/recommendations/tuning` | 读取模型目录的精确匹配数量、当前身份的去重互动影片数。传入 `batch` 时返回一批定锚电影 |
+| `POST /me/recommendations` | 读取本次题材、年代、片长、探索度和定锚影片。保留模型 Top 200 候选，以软加权重排，精确匹配不足时按原模型顺序补位，并返回候补与实际计时 |
 | `GET /evaluation/models` · `GET /evaluation/runs` | 测评看板数据和离线运行记录 |
 | `GET /evaluation/benchmarks` | 按来源、模型、设备与协议分页读取云端和端侧实测记录 |
 | `GET /evaluation/curves` | 读取训练阶段两条剪枝曲线和教师基线，附数据库中的实时在线标记 |

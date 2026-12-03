@@ -1,14 +1,16 @@
 from typing import Annotated, Literal
 
 from fastapi import Path, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from .movies import MovieSummary
+from .movies import Genre, MovieSummary
 
 
 ModelKey = Annotated[str, Path(min_length=1, max_length=120, pattern=r"^[^\x00]+$")]
 ModelChoice = Annotated[str | None, Query(min_length=1, max_length=120, pattern=r"^[^\x00]+$")]
 TopK = Annotated[int, Query(ge=1, le=100)]
+ERAS = {"classic": (None, 1989), "millennium": (1990, 2005), "modern": (2006, None)}
+RUNTIMES = {"short": (None, 95), "standard": (96, 130), "epic": (131, None)}
 
 
 class ModelSummary(BaseModel):
@@ -56,3 +58,49 @@ class Recommendation(BaseModel):
     inference_ms: float | None = None
     items: list[RankedMovie]
     test_evaluation: TestEvaluation | None = None
+
+
+class DailyMood(BaseModel):
+    genres: list[Genre] = Field(default_factory=list, max_length=24)
+    era: Literal["any", "classic", "millennium", "modern"] = "any"
+    runtime: Literal["any", "short", "standard", "epic"] = "any"
+    exploration: int = Field(50, ge=0, le=100)
+
+
+class DailyTuningQuery(DailyMood):
+    batch: int | None = Field(None, ge=0, le=999)
+
+
+class DailyTuning(BaseModel):
+    matched_count: int
+    interaction_count: int
+    candidates: list[MovieSummary]
+    next_batch: int | None = None
+
+
+class DailyRequest(DailyMood):
+    anchor_movie_ids: list[Annotated[int, Field(ge=1, le=2_147_483_647)]] = Field(default_factory=list, max_length=3)
+    model_key: str | None = Field(None, min_length=1, max_length=120, pattern=r"^[^\x00]+$")
+    include_test_hits: bool = False
+
+
+class RelatedMovie(BaseModel):
+    movie_id: int
+    title: str
+    similarity: float
+    source: Literal["anchor", "history"]
+
+
+class DailyMovie(RankedMovie):
+    matched_genres: list[str] = Field(default_factory=list)
+    matched_era: bool = False
+    matched_runtime: bool = False
+    baseline_fill: bool = False
+    related: RelatedMovie | None = None
+
+
+class DailyRecommendation(Recommendation):
+    items: list[DailyMovie]
+    candidate_count: int
+    rerank_ms: float
+    reserve: DailyMovie | None = None

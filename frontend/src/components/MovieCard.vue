@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Heart, Info, Star } from 'lucide-vue-next'
+import { Heart, Info, Star, X } from 'lucide-vue-next'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { errorMessage } from '../api/client'
@@ -10,7 +10,8 @@ import { genreLabel } from '../catalog'
 import { movieLocation } from '../movieLocation'
 import PosterImage from './PosterImage.vue'
 
-const props = defineProps<{ movie: Movie; rank?: number; eager?: boolean; curated?: boolean }>()
+const props = defineProps<{ movie: Movie; rank?: number; eager?: boolean; curated?: boolean; dismissible?: boolean }>()
+const emit = defineEmits<{ dismiss: [] }>()
 const route = useRoute()
 const router = useRouter()
 const pending = ref(false)
@@ -64,9 +65,10 @@ async function favorite() {
       </span>
     </RouterLink>
     <div v-if="curated" class="film-card__actions">
-      <RouterLink :to="movieLocation(route, movie.movie_id)" :aria-label="`查看详情 · ${movie.title}`" title="查看详情"><Info :size="17" /></RouterLink>
+      <RouterLink v-if="!dismissible" :to="movieLocation(route, movie.movie_id)" :aria-label="`查看详情 · ${movie.title}`" title="查看详情"><Info :size="17" /></RouterLink>
       <button type="button" :aria-label="`收藏 · ${movie.title}`" title="收藏 / 取消收藏" :disabled="pending" @click="favorite"><Heart :size="17" /></button>
       <RouterLink :to="movieLocation(route, movie.movie_id, 'rate')" :aria-label="`快速评分 · ${movie.title}`" title="快速评分"><Star :size="17" /></RouterLink>
+      <button v-if="dismissible" type="button" :aria-label="`不感兴趣 · ${movie.title}`" title="不感兴趣" @click="emit('dismiss')"><X :size="17" /></button>
     </div>
     <span v-if="message" class="film-card__message" :class="{ 'film-card__message--error': failed }" :role="failed ? 'alert' : 'status'">{{ message }}</span>
   </article>

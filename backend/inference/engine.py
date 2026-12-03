@@ -108,6 +108,16 @@ class PreparedModel:
         scores[item_idx] = -np.inf
         return self.top_scores(scores, limit)
 
+    def item_cosines(self, candidates: list[int], seeds: list[int]) -> np.ndarray:
+        items = self.embeddings[self.spec.n_users:]
+        left = items[self.item_indices(candidates)]
+        right = items[self.item_indices(seeds)]
+        norms = np.linalg.norm(left, axis=1)[:, None] * np.linalg.norm(right, axis=1)
+        products = np.einsum("id,jd->ij", left, right)
+        cosines = np.zeros_like(products)
+        np.divide(products, norms, out=cosines, where=norms > 0)
+        return np.clip(cosines, -1, 1)
+
     @staticmethod
     def top_scores(scores: np.ndarray, limit: int) -> list[tuple[int, float]]:
         # Stable sorting uses the ascending item_idx as the tie-breaker.

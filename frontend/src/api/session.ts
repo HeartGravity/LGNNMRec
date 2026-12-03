@@ -88,9 +88,9 @@ export async function enterPersona(id: number) {
 }
 
 export async function saveOnboarding(genres: string[], favoriteMovieIds?: number[]) {
-  const token = session.token
+  const context = accountContext.value
   const me = await sessionApi<Me>('/me/onboarding', { method: 'PUT', body: { preferred_genres: genres, favorite_movie_ids: favoriteMovieIds } })
-  if (token === session.token) session.me = me
+  if (context === accountContext.value) session.me = me
 }
 
 export async function signOut() {

@@ -262,6 +262,38 @@ class IncrementalApiTests(unittest.TestCase):
         for query in ("year_min=2000&year_max=1999", "min_runtime=100&max_runtime=99", "min_rating=6"):
             self.assertEqual(self.client.get("movies?" + query).status_code, 422)
 
+    def test_daily_strict_mood_preserves_graph_fallback_order(self):
+        class TransactionPool:
+            def connection(inner_self):
+                return nullcontext(self.conn)
+
+        with patch.dict(self.app.dependency_overrides, {get_pool: TransactionPool}):
+            actor = self.actor()
+            tuning = "me/recommendations/tuning"
+            fresh = self.get_json(tuning, headers=actor, params={"genres": ["Sci-Fi"], "batch": 0})
+            self.assertEqual(fresh["interaction_count"], 0)
+            self.assertEqual(len(fresh["candidates"]), 8)
+            second = self.get_json(tuning, headers=actor, params={"genres": ["Sci-Fi"], "batch": fresh["next_batch"]})
+            self.assertTrue({m["movie_id"] for m in fresh["candidates"]}.isdisjoint(m["movie_id"] for m in second["candidates"]))
+
+            self.preference(actor, 1, is_favorite=True)
+            narrow = self.get_json(tuning, headers=actor, params={"genres": ["Unlisted test genre"]})
+            self.assertEqual((narrow["matched_count"], narrow["interaction_count"]), (0, 1))
+            baseline = self.get_json("me/recommendations", headers=actor, params={"top_k": 21})
+            response = self.client.post("me/recommendations", headers=actor, json={"genres": ["Unlisted test genre"]})
+            self.assertEqual(response.status_code, 200, response.text)
+            daily = response.json()
+            self.assertEqual(daily["candidate_count"], 200)
+            self.assertEqual(len(daily["items"]), 20)
+            self.assertEqual(daily["reserve"]["rank"], 21)
+            self.assertTrue(all(item["baseline_fill"] for item in daily["items"]))
+            self.assertEqual(
+                [item["movie"]["movie_id"] for item in [*daily["items"], daily["reserve"]]],
+                [item["movie"]["movie_id"] for item in baseline["items"]],
+            )
+            self.assertEqual(daily["strategy"], "cold_start_graph")
+            self.assertGreaterEqual(daily["rerank_ms"], 0)
+
     def test_home_rank_hero_material_and_persona_summaries(self):
         expected = self.conn.execute("""
             SELECT movie_id FROM lightgnn.movie_stats WHERE rating_count > 0
