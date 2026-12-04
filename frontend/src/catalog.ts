@@ -25,6 +25,32 @@ const genres: Record<string, string> = {
 
 export const genreLabel = (value: string) => genres[value] || value
 
+export const catalogYears: ReadonlyArray<{ label: string; min?: number; max?: number }> = [
+  { label: '–1950', max: 1950 },
+  { label: '1951–1960', min: 1951, max: 1960 },
+  { label: '1961–1970', min: 1961, max: 1970 },
+  { label: '1971–1980', min: 1971, max: 1980 },
+  { label: '1981–1990', min: 1981, max: 1990 },
+  { label: '1991–2000', min: 1991, max: 2000 },
+  { label: '2001–2010', min: 2001, max: 2010 },
+  { label: '2011–', min: 2011 },
+  { label: '全部' },
+]
+
+const sentenceBreaks = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(['zh-CN', 'en-US'], { granularity: 'sentence' }) : null
+
+export function firstSentence(overview: string | null | undefined) {
+  const text = overview?.trim().replace(/\s+/g, ' ')
+  if (!text) return ''
+  const first = sentenceBreaks?.segment(text)[Symbol.iterator]().next().value?.segment.trim()
+    ?? text.match(/^[^。！？.!?]+[。！？.!?]+/u)?.[0] ?? text
+  const chinese = /\p{Script=Han}/u.test(first)
+  const limit = chinese ? 90 : 160
+  if (first.length <= limit) return first
+  const shortened = first.slice(0, limit)
+  return (chinese ? shortened : shortened.replace(/\s+\S*$/, '')) + '…'
+}
+
 export function secondaryMovieTitle(movie: Movie) {
   const title = movie.title_en || movie.movielens_title
     .replace(/\s*\(\d{4}\)\s*$/, '')
@@ -32,8 +58,8 @@ export function secondaryMovieTitle(movie: Movie) {
   return title === movie.title ? '' : title
 }
 
-export function backdropUrl(path: string | null | undefined) {
-  return path?.startsWith('/') && !path.startsWith('//') ? `https://image.tmdb.org/t/p/w1280${path}` : undefined
+export function backdropUrl(path: string | null | undefined, size: 'w780' | 'w1280' = 'w1280') {
+  return path?.startsWith('/') && !path.startsWith('//') ? `https://image.tmdb.org/t/p/${size}${path}` : undefined
 }
 
 export function usablePoster(url: string | null | undefined, size?: 'w185' | 'w342') {

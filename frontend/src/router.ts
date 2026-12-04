@@ -10,7 +10,7 @@ export const router = createRouter({
     {
       path: '/', name: 'home', component: HomeView,
       beforeEnter: to => {
-        const catalogKeys = ['q', 'genre', 'year', 'sort', 'model_only', 'page']
+        const catalogKeys = ['q', 'genre', 'year', 'year_min', 'year_max', 'sort', 'model_only', 'page']
         if (to.hash === '#catalog' || catalogKeys.some(key => key in to.query)) {
           return { name: 'catalog', query: to.query, replace: true }
         }

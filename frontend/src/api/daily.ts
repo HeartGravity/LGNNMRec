@@ -31,6 +31,7 @@ export interface TuningPreview {
   next_batch: number | null
 }
 export type DailyMovie = Recommendation['items'][number] & {
+  overview?: string | null
   matched_genres: string[]
   matched_era: boolean
   matched_runtime: boolean

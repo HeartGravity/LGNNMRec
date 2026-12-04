@@ -54,8 +54,6 @@ const groups = computed(() => {
   ]
 })
 const selectedIds = computed(() => new Set(draft.value.anchors.map(movie => movie.movie_id)))
-const needed = computed(() => Math.max(0, 2 - draft.value.anchors.length))
-const canGenerate = computed(() => !props.firstVisit || needed.value === 0)
 const number = new Intl.NumberFormat('zh-CN')
 const formatCount = (value: number) => number.format(value)
 const linkedGenres = computed(() => {
@@ -112,8 +110,8 @@ async function goTo(next: number) {
 function close() {
   if (!props.busy) emit('close')
 }
-function apply() {
-  emit('apply', { ...draft.value, moodIds: activeMoods.value.map(mood => mood.id), manualGenres: [...manualGenres] })
+function apply(anchors = draft.value.anchors) {
+  emit('apply', { ...draft.value, anchors, moodIds: activeMoods.value.map(mood => mood.id), manualGenres: [...manualGenres] })
 }
 </script>
 
@@ -198,9 +196,9 @@ function apply() {
         <div v-else class="daily-wizard__section">
           <div class="daily-anchors__head">
             <div>
-              <h3>挑 2–3 部看过且喜欢的电影</h3>
-              <p role="status">{{ !firstVisit && !draft.anchors.length ? '可沿用已有观影历史，也可以为今天添加新的定锚影片。'
-                : needed ? `再选 ${needed} 部即可构建你的图偏好向量` : `已选 ${draft.anchors.length} 部，可生成图偏好向量` }}</p>
+              <h3>选 1–3 部看过且喜欢的电影</h3>
+              <p role="status">{{ draft.anchors.length ? `已选 ${draft.anchors.length} 部，最多可选 3 部。`
+                : '选一部就能开始推荐。如果都没看过，可以跳过这一步。' }}</p>
             </div>
             <button type="button" class="button-subtle" :disabled="preview.loading.value || preview.data.value?.next_batch == null || busy"
               @click="batch = preview.data.value?.next_batch ?? 0"><RefreshCw :size="16" aria-hidden="true" /> 换一批</button>
@@ -239,10 +237,11 @@ function apply() {
       <footer class="daily-wizard__footer">
         <button v-if="step > 1" type="button" class="button-subtle" :disabled="busy" @click="goTo(step - 1)"><ArrowLeft :size="15" /> 上一步</button>
         <div>
-          <button v-if="firstVisit" type="button" class="button-subtle" :disabled="busy" @click="emit('skip')">跳过，直接看精选推荐</button>
-          <button v-else type="button" class="button-subtle" :disabled="busy" @click="emit('close')">取消调音</button>
+          <button v-if="firstVisit && step < 3" type="button" class="button-subtle" :disabled="busy" @click="emit('skip')">跳过，直接看精选推荐</button>
+          <button v-if="!firstVisit" type="button" class="button-subtle" :disabled="busy" @click="close">取消调音</button>
+          <button v-if="step === 3" type="button" class="button-subtle" :disabled="busy" @click="apply([])">跳过选择</button>
           <button v-if="step < 3" type="button" class="button-primary" :disabled="busy" @click="goTo(step + 1)">下一步 <ArrowRight :size="15" /></button>
-          <button v-else type="button" class="button-primary" :disabled="busy || !canGenerate" @click="apply">
+          <button v-else type="button" class="button-primary" :disabled="busy || !draft.anchors.length" @click="apply()">
             <Sparkles :size="17" /> {{ busy ? '正在应用…' : '生成今日片单' }}
           </button>
         </div>

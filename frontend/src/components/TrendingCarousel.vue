@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, ImageOff, Pause, Play, RotateCw } from 'luci
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { TrendingMovie } from '../api/types'
-import { backdropUrl, genreLabel } from '../catalog'
+import { backdropUrl, firstSentence, genreLabel } from '../catalog'
 import { movieIdFromQuery, movieLocation } from '../movieLocation'
 import './trendingCarousel.css'
 
@@ -28,7 +28,6 @@ const paused = ref(false)
 const motion = matchMedia('(prefers-reduced-motion: reduce)')
 const reduced = ref(motion.matches)
 const pageVisible = ref(!document.hidden)
-const sentenceBreaks = new Intl.Segmenter(['zh-CN', 'en-US'], { granularity: 'sentence' })
 const slides = computed(() => props.movies.map(movie => ({
   movie,
   src: backdropUrl(movie.backdrop_path),
@@ -39,17 +38,6 @@ const currentSlide = computed(() => slides.value[index.value])
 const multiple = computed(() => slides.value.length > 1)
 const playing = computed(() => settled.value && multiple.value && onScreen.value && pageVisible.value
   && movieIdFromQuery(route.query) === null && !keyboardFocus.value && !paused.value && !reduced.value)
-
-function firstSentence(overview: string | null) {
-  const text = overview?.trim().replace(/\s+/g, ' ')
-  if (!text) return ''
-  const first = sentenceBreaks.segment(text)[Symbol.iterator]().next().value?.segment.trim() ?? text
-  const chinese = /\p{Script=Han}/u.test(first)
-  const limit = chinese ? 90 : 160
-  if (first.length <= limit) return first
-  const shortened = first.slice(0, limit)
-  return (chinese ? shortened : shortened.replace(/\s+\S*$/, '')) + '…'
-}
 
 function offset(position: number) {
   const total = slides.value.length

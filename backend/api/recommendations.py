@@ -8,7 +8,7 @@ from ..core.authentication import CurrentSession, Session, get_session_with_pool
 from ..core.database import Database, DatabasePool
 from ..inference.daily import rerank_daily
 from ..inference.engine import ModelSpec, ModelUnavailable
-from ..repositories.daily import daily_popular_movies, implicit_seeds, interaction_count, movies_for_ids, persona_seeds, tuning_movies
+from ..repositories.daily import daily_overviews, daily_popular_movies, implicit_seeds, interaction_count, movies_for_ids, persona_seeds, tuning_movies
 from ..repositories.dataset import find_persona_user, training_items
 from ..repositories.evaluation import labeled_items
 from ..repositories.models import find_model
@@ -223,12 +223,13 @@ def daily_recommendations(
                 raise ModelUnavailable("Model results are missing item_idx mappings in PostgreSQL")
             candidates = [(detailed[index], score) for index, score in ranking]
         else:
-            rows = daily_popular_movies(conn, body.genres or session.user.preferred_genres, excluded_ids, pool_size)
+            popular_mood = body if body.genres else body.model_copy(update={"genres": session.user.preferred_genres})
+            rows = daily_popular_movies(conn, popular_mood, excluded_ids, pool_size)
             candidates = [(row, row["audience_score"]) for row in rows]
         reserve = []
         if ranking and len(candidates) < display_limit and not user:
             reserve = daily_popular_movies(
-                conn, [], excluded_ids + [movie["movie_id"] for movie, _ in candidates], display_limit - len(candidates),
+                conn, body, excluded_ids + [movie["movie_id"] for movie, _ in candidates], display_limit - len(candidates),
             )
 
     started = perf_counter()
@@ -251,6 +252,12 @@ def daily_recommendations(
             hits=hits, hit_at_k=bool(hits) if test_items else None,
         )
     rerank_ms = (perf_counter() - started) * 1000
+    if items:
+        featured = items[:5]
+        with pool.connection() as conn:
+            overviews = daily_overviews(conn, [item.movie.movie_id for item in featured])
+        for item in featured:
+            item.overview = overviews.get(item.movie.movie_id)
     strategy = ("dataset" if user else "cold_start_graph") if ranking else "popular"
     return DailyRecommendation(
         strategy=strategy, model_key=spec.key if ranking and spec else None, **(user or {}),

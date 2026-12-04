@@ -22,11 +22,15 @@ class CatalogQuery(BaseModel):
     genre: Genre | None = None
     year: Year | None = None
     model_only: bool = False
-    sort: Literal["popular", "newest", "title", "movie_id", "rating", "hidden_gems", "runtime_asc", "relevance"] = "popular"
+    sort: Literal[
+        "popular", "newest", "title", "movie_id", "rating", "hidden_gems", "runtime_asc", "relevance",
+        "most_rated", "combined_rating",
+    ] = "popular"
     page: PageNumber = 1
     page_size: PageSize = 20
     year_min: Year | None = None
     year_max: Year | None = None
+    has_year: bool | None = None
     min_runtime: Runtime | None = None
     max_runtime: Runtime | None = None
     min_rating: Annotated[float, Field(ge=0, le=5)] | None = None
@@ -68,6 +72,10 @@ class MovieSummary(BaseModel):
 
 class TrendingMovie(MovieSummary):
     overview: str | None
+
+
+class CatalogMovie(MovieSummary):
+    combined_rating: float | None
 
 
 class MovieDetail(MovieSummary):

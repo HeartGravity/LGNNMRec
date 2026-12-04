@@ -30,6 +30,10 @@ export interface TrendingMovie extends Movie {
   overview: string | null
 }
 
+export interface CatalogMovie extends Movie {
+  combined_rating: number | null
+}
+
 export interface MovieDetail extends Movie {
   overview: string | null
   release_date: string | null

@@ -32,9 +32,11 @@ MOVIE_LOCALES = sql.SQL("""
 
 
 MOVIE_ORDER = {
-    "popular": "popularity_score DESC", "newest": "release_year DESC NULLS LAST",
+    "popular": "popularity_score DESC", "newest": "release_year DESC NULLS LAST, release_date DESC NULLS LAST",
     "title": "title ASC", "movie_id": "movie_id ASC",
     "rating": "ml_avg_rating DESC NULLS LAST, ml_rating_count DESC",
+    "most_rated": "ml_rating_count DESC, ml_avg_rating DESC NULLS LAST",
+    "combined_rating": "combined_rating DESC NULLS LAST, ml_rating_count DESC",
     "hidden_gems": "ml_avg_rating DESC, tmdb_rating DESC NULLS LAST, ml_rating_count DESC",
     "runtime_asc": "runtime_minutes ASC NULLS LAST, popularity_score DESC",
     "relevance": "popularity_score DESC",
@@ -61,6 +63,7 @@ def catalog_page(conn: Connection, query: CatalogQuery) -> tuple[list[dict], int
     for value, condition in (
         (query.genre, "genres @> ARRAY[%s]::text[]"), (query.year, "release_year = %s"),
         (query.year_min, "release_year >= %s"), (query.year_max, "release_year <= %s"),
+        (query.has_year, "(release_year IS NOT NULL) = %s"),
         (query.min_runtime, "runtime_minutes >= %s"), (query.max_runtime, "runtime_minutes <= %s"),
         (query.min_rating, "ml_avg_rating >= %s"),
         (query.has_poster, "(coalesce(poster_url, alternate_poster_url) IS NOT NULL) = %s"),
@@ -76,6 +79,8 @@ def catalog_page(conn: Connection, query: CatalogQuery) -> tuple[list[dict], int
         filters.append(sql.SQL("item_idx IS NOT NULL"))
     if query.sort == "rating":
         filters.append(sql.SQL("ml_rating_count >= 50"))
+    if query.sort == "combined_rating":
+        filters.append(sql.SQL("ml_rating_count >= 100"))
     if query.sort == "hidden_gems":
         filters.append(sql.SQL("ml_avg_rating >= 3.85 AND ml_rating_count BETWEEN 100 AND 3000"))
     source = sql.SQL(" FROM lightgnn.movie_display AS display")
@@ -96,7 +101,9 @@ def catalog_page(conn: Connection, query: CatalogQuery) -> tuple[list[dict], int
         order_params = (term, *([prefix_pattern(term)] * 4))
 
     rows = conn.execute(
-        sql.SQL("SELECT ") + MOVIE_COLUMNS + sql.SQL(", localized.title_zh, localized.title_en")
+        sql.SQL("SELECT ") + MOVIE_COLUMNS + sql.SQL(""", localized.title_zh, localized.title_en,
+            coalesce((ml_avg_rating * 2 + nullif(tmdb_rating, 0)) / 2, ml_avg_rating * 2) AS combined_rating
+        """)
         + source + MOVIE_LOCALES + where
         + sql.SQL(" ORDER BY {}, movie_id LIMIT %s OFFSET %s").format(order),
         (*params, *order_params, query.page_size, (query.page - 1) * query.page_size),

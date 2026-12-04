@@ -27,24 +27,14 @@ button, a, input, select { -webkit-tap-highlight-color: transparent; }
 .button-subtle { color: var(--text); background: var(--surface-raised); border-color: var(--line); }
 .button-subtle:hover { border-color: var(--accent-line); color: var(--accent-bright); }
 
-.catalog-section { padding: 36px 0 52px; scroll-margin-top: 18px; }
 .section-heading { display: flex; align-items: end; justify-content: space-between; gap: 18px; }
 .section-heading h1, .section-heading h2, .page-heading h1 { margin: 0; font-size: clamp(1.8rem, 3vw, 2.38rem); line-height: 1.2; letter-spacing: -.03em; font-weight: 760; }
 .section-heading h1, .page-heading h1, .auth-panel h1 { font-family: var(--display-font); }
 .section-heading p, .page-heading p { margin-top: 8px; font-size: .93rem; }
-.catalog-sort { display: flex; align-items: center; gap: 8px; flex: none; }
-.catalog-sort .el-select { width: 132px; }
-.catalog-sort .el-button { margin: 0; }
-.catalog-sort .el-button svg, .guest-button svg { margin-right: 7px; }
-.catalog-sort .has-filter { color: var(--accent-bright); border-color: var(--accent-line); }
+.guest-button svg { margin-right: 7px; }
 .el-select__wrapper { min-height: 38px; }
 .el-button { min-height: 38px; }
-.catalog-filter { display: grid; gap: 14px; }
-.catalog-filter label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .88rem; }
-.catalog-filter .el-input-number { width: 105px; }
-.catalog-filter > div { text-align: right; }
 .filter-pills { display: flex; flex-wrap: wrap; gap: 9px; }
-.catalog-genres { margin-top: 19px; margin-bottom: 22px; }
 .filter-pill { display: inline-flex; align-items: center; white-space: nowrap; justify-content: center; gap: 7px; min-height: 37px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-size: .87rem; color: var(--muted); }
 .filter-pill:hover { border-color: var(--accent-line); color: var(--text); }
 .filter-pill.active { background: var(--accent-surface); border-color: var(--accent-line); color: var(--accent-bright); font-weight: 650; }
@@ -133,11 +123,8 @@ button, a, input, select { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 580px) {
   .app-frame { width: calc(100% - 28px); }
   .wordmark { --brand-size: 32px; font-size: 1.26rem; gap: 7px; }
-  .catalog-section { padding-top: 29px; }
   .section-heading { flex-wrap: wrap; align-items: center; gap: 11px; }
-  .catalog-sort .el-select { width: 114px; }
   .movie-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 19px 12px; }
-  .catalog-genres { flex-wrap: nowrap; overflow-x: auto; padding: 3px; }
   .content-page { padding-top: 24px; }
   .history-item { gap: 10px; padding: 9px; flex-wrap: wrap; }
   .history-item time { font-size: .72rem; }

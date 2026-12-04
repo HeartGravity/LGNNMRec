@@ -10,7 +10,7 @@ import { genreLabel } from '../catalog'
 import { movieLocation } from '../movieLocation'
 import PosterImage from './PosterImage.vue'
 
-const props = defineProps<{ movie: Movie; rank?: number; eager?: boolean; curated?: boolean; dismissible?: boolean }>()
+const props = defineProps<{ movie: Movie; rank?: number; eager?: boolean; curated?: boolean; dismissible?: boolean; combinedRating?: number | null }>()
 const emit = defineEmits<{ dismiss: [] }>()
 const route = useRoute()
 const router = useRouter()
@@ -51,8 +51,9 @@ async function favorite() {
         <PosterImage :title="movie.title" :src="movie.poster_url" :alternate="movie.alternate_poster_url"
           :size="curated ? 'w342' : undefined" :eager="eager" />
         <span v-if="rank" class="movie-card__rank">#{{ rank }}</span>
-        <span v-if="!curated && movie.ml_avg_rating != null" class="movie-card__score" title="MovieLens 平均评分">
-          <Star :size="13" fill="currentColor" /> {{ movie.ml_avg_rating.toFixed(1) }}
+        <span v-if="!curated && (combinedRating != null || movie.ml_avg_rating != null)" class="movie-card__score"
+          :title="combinedRating != null ? '综合评分（满分 10 分）' : 'MovieLens 平均评分（满分 5 分）'">
+          <Star :size="13" fill="currentColor" /> {{ combinedRating?.toFixed(2) ?? movie.ml_avg_rating?.toFixed(1) }}
         </span>
       </div>
       <span class="movie-card__title" :title="movie.title">{{ movie.title }}</span>

@@ -262,6 +262,36 @@ class IncrementalApiTests(unittest.TestCase):
         for query in ("year_min=2000&year_max=1999", "min_runtime=100&max_runtime=99", "min_rating=6"):
             self.assertEqual(self.client.get("movies?" + query).status_code, 422)
 
+    def test_catalog_year_ranges_and_public_ordering(self):
+        def page(**params):
+            return self.get_json("movies", params={"page_size": 25, "has_year": True, **params})
+
+        latest = page(sort="newest")["items"]
+        self.assertTrue(all(movie["release_year"] is not None for movie in latest))
+        self.assertEqual([movie["release_year"] for movie in latest],
+                         sorted((movie["release_year"] for movie in latest), reverse=True))
+        decade = page(sort="newest", year_min=1991, year_max=2000, genre="Sci-Fi")["items"]
+        self.assertTrue(decade)
+        self.assertTrue(all(1991 <= movie["release_year"] <= 2000 and "Sci-Fi" in movie["genres"] for movie in decade))
+
+        hot = page(sort="most_rated", year_min=1951, year_max=1960)["items"]
+        hot_keys = [(-movie["ml_rating_count"], -(movie["ml_avg_rating"] or 0), movie["movie_id"]) for movie in hot]
+        self.assertTrue(hot_keys)
+        self.assertEqual(hot_keys, sorted(hot_keys))
+
+        for genre in (None, "Documentary"):
+            with self.subTest(genre=genre):
+                scored = page(sort="combined_rating", **({"genre": genre} if genre else {}))["items"]
+                self.assertTrue(scored)
+                self.assertTrue(all(movie["ml_rating_count"] >= 100 and movie["release_year"] is not None for movie in scored))
+                keys = []
+                for movie in scored:
+                    movielens = movie["ml_avg_rating"] * 2
+                    expected = (movielens + movie["tmdb_rating"]) / 2 if movie["tmdb_rating"] else movielens
+                    self.assertAlmostEqual(movie["combined_rating"], expected)
+                    keys.append((-movie["combined_rating"], -movie["ml_rating_count"], movie["movie_id"]))
+                self.assertEqual(keys, sorted(keys))
+
     def test_daily_strict_mood_preserves_graph_fallback_order(self):
         class TransactionPool:
             def connection(inner_self):
@@ -293,6 +323,47 @@ class IncrementalApiTests(unittest.TestCase):
             )
             self.assertEqual(daily["strategy"], "cold_start_graph")
             self.assertGreaterEqual(daily["rerank_ms"], 0)
+
+    def test_daily_recommends_with_skipped_or_single_anchor(self):
+        class TransactionPool:
+            def connection(inner_self):
+                return nullcontext(self.conn)
+
+        path = "me/recommendations"
+        mood = {"genres": ["Sci-Fi"], "era": "classic", "runtime": "short", "exploration": 65}
+        with patch.dict(self.app.dependency_overrides, {get_pool: TransactionPool}):
+            actor = self.actor()
+            saved = self.client.put("me/onboarding", headers=actor, json={
+                "preferred_genres": mood["genres"], "favorite_movie_ids": [],
+            })
+            self.assertEqual(saved.status_code, 200, saved.text)
+            response = self.client.post(path, headers=actor, json={**mood, "anchor_movie_ids": []})
+            self.assertEqual(response.status_code, 200, response.text)
+            popular = response.json()
+            self.assertEqual((popular["strategy"], popular["seed_count"]), ("popular", 0))
+            self.assertEqual([item["rank"] for item in popular["items"]], list(range(1, 21)))
+            self.assertTrue(all(item["matched_era"] and item["matched_runtime"] and item["matched_genres"]
+                                for item in popular["items"]))
+            featured = popular["items"][:5]
+            rows = self.conn.execute("SELECT movie_id, overview FROM lightgnn.movie_display WHERE movie_id = ANY(%s)",
+                                     ([item["movie"]["movie_id"] for item in featured],)).fetchall()
+            overviews = {row["movie_id"]: row["overview"] for row in rows}
+            self.assertTrue(any(overviews.values()))
+            self.assertEqual([item["overview"] for item in featured], [overviews[item["movie"]["movie_id"]] for item in featured])
+            self.assertTrue(all(item["overview"] is None for item in popular["items"][5:]))
+
+            actor = self.actor()
+            saved = self.client.put("me/onboarding", headers=actor, json={
+                "preferred_genres": mood["genres"], "favorite_movie_ids": [1],
+            })
+            self.assertEqual(saved.status_code, 200, saved.text)
+            for anchors in ([1], []):
+                with self.subTest(anchors=anchors):
+                    response = self.client.post(path, headers=actor, json={**mood, "anchor_movie_ids": anchors})
+                    self.assertEqual(response.status_code, 200, response.text)
+                    graph = response.json()
+                    self.assertEqual((graph["strategy"], graph["seed_count"]), ("cold_start_graph", 1))
+                    self.assertNotIn(1, {item["movie"]["movie_id"] for item in graph["items"]})
 
     def test_home_rank_hero_material_and_persona_summaries(self):
         expected = self.conn.execute("""

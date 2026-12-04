@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ElOption, ElSelect } from 'element-plus'
-import { Activity, Play, SlidersHorizontal, Target, UserRound, X } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Activity, ChevronRight, Play, SlidersHorizontal, Target, UserRound, X } from 'lucide-vue-next'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorMessage } from '../api/client'
 import { defaultSelection, eras, moodOf, runtimes, type DailyResult, type DailySelection, type TuningPreview } from '../api/daily'
@@ -11,6 +11,7 @@ import { accountContext, enterAsGuest, saveOnboarding, session, sessionApi } fro
 import MovieCard from '../components/MovieCard.vue'
 import RecommendationFeature from '../components/RecommendationFeature.vue'
 import RecommendationOnboarding from '../components/RecommendationOnboarding.vue'
+import RecommendationStills from '../components/RecommendationStills.vue'
 import RequestState from '../components/RequestState.vue'
 import { genreLabel } from '../catalog'
 import { useRequest } from '../composables/useRequest'
@@ -21,7 +22,9 @@ const research = ref(false)
 const mixerOpen = ref(false)
 const mixerExpanded = ref(false)
 const mixerError = ref('')
-const metricsDialog = ref<HTMLDialogElement>()
+const metricsExpanded = ref(false)
+const metricsTrigger = ref<HTMLButtonElement>()
+const metricsCollapse = ref<HTMLButtonElement>()
 const metricsUnread = ref(false)
 const onboardingClosed = ref(false)
 const guestBusy = ref(false)
@@ -30,8 +33,6 @@ const generating = ref(false)
 const feedback = ref('')
 const actionError = ref('')
 const selection = ref(defaultSelection())
-const resultMood = ref(moodOf(selection.value))
-const heroId = ref<number | null>(null)
 const pendingRemovals = ref(new Set<number>())
 const contextInfo = useRequest(() => accountContext.value, signal => accountContext.value
   ? sessionApi<TuningPreview>('/me/recommendations/tuning', { signal }) : Promise.resolve(null))
@@ -66,10 +67,11 @@ const displayed = computed(() => {
   const items = data.value?.items.filter(item => !pendingRemovals.value.has(item.movie.movie_id)) ?? []
   const reserve = data.value?.reserve
   if (items.length < 20 && reserve && !pendingRemovals.value.has(reserve.movie.movie_id)) items.push(reserve)
-  return items
+  return items.sort((left, right) => left.rank - right.rank)
 })
-const featured = computed(() => displayed.value.find(item => item.movie.movie_id === heroId.value) ?? displayed.value[0])
-const others = computed(() => displayed.value.filter(item => item.movie.movie_id !== featured.value?.movie.movie_id))
+const featured = computed(() => displayed.value.filter(item => item.rank <= 5))
+const others = computed(() => displayed.value.filter(item => item.rank >= 6 && item.rank <= 10))
+const stills = computed(() => displayed.value.filter(item => item.rank > 10))
 const model = computed(() => onlineModels.value.find(entry => entry.model_key === data.value?.model_key))
 const modelName = computed(() => model.value
   ? (model.value.stage === 'teacher' ? `Teacher ${model.value.gnn_layer}L` : engineLabel(model.value))
@@ -126,25 +128,22 @@ function markMetricsRead(result: DailyResult) {
     // The badge can still be cleared on this page.
   }
 }
-function openMetrics() {
-  if (!data.value || !metricsDialog.value) return
-  metricsDialog.value.showModal()
-  markMetricsRead(data.value)
+async function toggleMetrics(expanded: boolean) {
+  if (expanded && data.value) markMetricsRead(data.value)
+  metricsExpanded.value = expanded
+  await nextTick()
+  const button = expanded ? metricsCollapse.value : metricsTrigger.value
+  button?.focus({ preventScroll: true })
 }
-function closeMetrics() {
-  metricsDialog.value?.close()
-}
-onBeforeUnmount(closeMetrics)
 
 watch(accountContext, () => {
   selection.value = restoreSelection()
-  resultMood.value = moodOf(selection.value)
   onboardingClosed.value = Boolean(selection.value.anchors.length)
   research.value = false
   mixerOpen.value = false
   mixerExpanded.value = false
   mixerError.value = ''
-  closeMetrics()
+  metricsExpanded.value = false
   metricsUnread.value = false
   saving.value = false
   generating.value = false
@@ -152,7 +151,6 @@ watch(accountContext, () => {
   actionError.value = ''
   feedback.value = ''
   change.value = ''
-  heroId.value = null
   pendingRemovals.value = new Set()
   newcomerIds.value = new Set()
   previous = null
@@ -162,10 +160,8 @@ watch(loading, active => { if (!active) generating.value = false })
 watch(data, result => {
   if (!result) return
   const switched = previous !== null && result.model_key !== previous.model_key
-  if (metricsDialog.value?.open) markMetricsRead(result)
+  if (metricsExpanded.value) markMetricsRead(result)
   else if (!previous || switched) metricsUnread.value = switched || !metricsWereRead(result)
-  resultMood.value = moodOf(selection.value)
-  heroId.value = null
   const ids = result.items.map(item => item.movie.movie_id)
   for (const id of pendingRemovals.value) if (!ids.includes(id)) pendingRemovals.value.delete(id)
   if (previous) {
@@ -233,10 +229,6 @@ function closeMixer() {
   mixerOpen.value = false
   mixerExpanded.value = false
 }
-function rotate() {
-  const next = displayed.value.findIndex(item => item.movie.movie_id === featured.value?.movie.movie_id) + 1
-  heroId.value = displayed.value[next % displayed.value.length]?.movie.movie_id ?? null
-}
 async function dismiss(movieId: number) {
   if (pendingRemovals.value.has(movieId)) return
   const context = accountContext.value
@@ -302,10 +294,34 @@ async function dismiss(movieId: number) {
           <div v-if="data" class="daily-results-heading">
             <div class="daily-results-heading__title">
               <h2>{{ listTitle }}</h2>
-              <button class="daily-icon-button daily-metrics-button" type="button" aria-haspopup="dialog"
-                :aria-label="metricsUnread ? '推荐测评，有新结果' : '推荐测评'" title="查看推荐测评" @click="openMetrics">
-                <Activity :size="18" aria-hidden="true" /><span v-if="metricsUnread" class="daily-metrics-button__dot" aria-hidden="true"></span>
-              </button>
+              <div class="daily-metrics-anchor" @keydown.esc.stop="metricsExpanded && toggleMetrics(false)">
+                <button v-if="!metricsExpanded" ref="metricsTrigger" class="daily-icon-button daily-metrics-button" type="button"
+                  aria-controls="daily-metrics" aria-expanded="false"
+                  :aria-label="metricsUnread ? '推荐测评，有新结果' : '推荐测评'" title="查看推荐测评" @click="toggleMetrics(true)">
+                  <Activity :size="18" aria-hidden="true" /><span v-if="metricsUnread" class="daily-metrics-button__dot" aria-hidden="true"></span>
+                </button>
+                <Transition name="daily-metrics-panel">
+                  <section v-show="metricsExpanded" id="daily-metrics" class="daily-metrics" aria-label="推荐测评">
+                    <div class="daily-metrics__summary">
+                      <Activity :size="17" aria-hidden="true" />
+                      <dl class="daily-metrics__values">
+                        <div><dt class="sr-only">推理模型</dt><dd>{{ modelName }}</dd></div>
+                        <div v-if="model?.disk_fp16_mb != null" title="模型文件大小"><dt class="sr-only">模型文件大小</dt><dd>{{ model.disk_fp16_mb.toFixed(1) }} MiB</dd></div>
+                        <div v-if="model && data.strategy === 'cold_start_graph'"><dt class="sr-only">邻域向量</dt><dd>{{ model.gnn_layer }} 层邻域向量</dd></div>
+                        <div v-if="data.inference_ms != null"><dt>模型排序</dt><dd>{{ data.inference_ms.toFixed(2) }} ms</dd></div>
+                        <div><dt>候选</dt><dd>{{ data.candidate_count.toLocaleString('zh-CN') }} 部</dd></div>
+                        <div><dt>重排</dt><dd>{{ data.rerank_ms.toFixed(2) }} ms</dd></div>
+                      </dl>
+                      <button ref="metricsCollapse" class="daily-metrics__collapse" type="button" aria-label="收起推荐测评" aria-expanded="true"
+                        aria-controls="daily-metrics" @click="toggleMetrics(false)"><ChevronRight :size="20" aria-hidden="true" /></button>
+                    </div>
+                    <p v-if="change" class="daily-metrics__change">{{ change }}</p>
+                    <p v-if="comparison" class="daily-metrics__study"><Target :size="15" aria-hidden="true" />
+                      Hit@{{ comparison.cutoff }} · {{ comparison.hits }} 部命中 / {{ comparison.evaluated_items }} 部参与对照 · {{ comparison.relevant_count }} 条测试交互
+                    </p>
+                  </section>
+                </Transition>
+              </div>
             </div>
             <div v-if="mood.genres.length || eraLabel || runtimeLabel || mood.exploration !== 50" class="daily-chips" aria-label="当前偏好">
               <button v-for="genre in mood.genres" :key="genre" type="button" :aria-label="`移除${genreLabel(genre)}`"
@@ -317,12 +333,16 @@ async function dismiss(movieId: number) {
             <p v-if="feedback || loading" class="recommendation-change" role="status">{{ loading ? '正在更新片单…' : feedback }}</p>
           </div>
           <p v-if="error && data" class="inline-error" role="alert">{{ error }} <button type="button" class="text-button" @click="retry">重试</button></p>
-          <RecommendationFeature v-if="featured" :item="featured" :mood="resultMood" :model="Boolean(data?.model_key)" :show-hits="includeHits"
-            :can-rotate="displayed.length > 1" @rotate="rotate" />
-          <div v-if="others.length" class="recommendation-results-head"><h2>继续探索</h2><span>Top 2–{{ displayed.length }}</span></div>
-          <TransitionGroup v-if="others.length" tag="ol" name="daily-list" class="movie-grid recommendation-grid" :aria-busy="loading">
-            <li v-for="(item, position) in others" :key="item.movie.movie_id" class="recommendation-film" :class="{ 'recommendation-film--hit': includeHits && item.hit }">
-              <MovieCard :movie="item.movie" :rank="position + 2" :eager="position < 4" curated dismissible @dismiss="dismiss(item.movie.movie_id)" />
+          <ol v-if="featured.length" class="recommendation-feature-grid" aria-label="排名前五的推荐影片" :aria-busy="loading">
+            <li v-for="item in featured" :key="item.movie.movie_id" :value="item.rank">
+              <RecommendationFeature :item="item" :show-hits="includeHits"
+                :is-new="newcomerIds.has(item.movie.movie_id)" @dismiss="dismiss(item.movie.movie_id)" />
+            </li>
+          </ol>
+          <div v-if="others.length" class="recommendation-results-head"><h2>继续探索</h2><span>Top {{ others[0]?.rank }}–{{ others.at(-1)?.rank }}</span></div>
+          <TransitionGroup v-if="others.length" tag="ol" start="6" name="daily-list" class="movie-grid recommendation-grid" :aria-busy="loading">
+            <li v-for="item in others" :key="item.movie.movie_id" :value="item.rank" class="recommendation-film" :class="{ 'recommendation-film--hit': includeHits && item.hit }">
+              <MovieCard :movie="item.movie" :rank="item.rank" curated dismissible @dismiss="dismiss(item.movie.movie_id)" />
               <div class="recommendation-film__metrics">
                 <span v-if="includeHits && item.hit" class="recommendation-hit"><Target :size="13" /> Hit@20</span>
                 <span v-if="item.baseline_fill" class="recommendation-fallback">{{ data?.model_key ? '符合你的长期偏好' : '精选补位' }}</span>
@@ -330,32 +350,10 @@ async function dismiss(movieId: number) {
               </div>
             </li>
           </TransitionGroup>
-          <RequestState v-if="!featured" grid :loading="loading || !modelChoiceReady" :error="error" empty="当前可推荐电影已浏览完毕。" @retry="retry" />
+          <RecommendationStills v-if="stills.length" :items="stills" :loading="loading" :show-hits="includeHits" @dismiss="dismiss" />
+          <RequestState v-if="!displayed.length" grid :loading="loading || !modelChoiceReady" :error="error" empty="当前可推荐电影已浏览完毕。" @retry="retry" />
         </template>
       </template>
-      <dialog v-if="data && !firstVisit" ref="metricsDialog" class="daily-dialog daily-dialog--metrics"
-        aria-labelledby="daily-metrics-title" @cancel.prevent="closeMetrics" @click.self="closeMetrics">
-        <div class="daily-metrics">
-          <header>
-            <div><h2 id="daily-metrics-title">推荐测评</h2><p>{{ modelName }}</p></div>
-            <button class="daily-icon-button daily-dialog__close" type="button" aria-label="关闭推荐测评" autofocus @click="closeMetrics"><X :size="18" aria-hidden="true" /></button>
-          </header>
-          <dl class="daily-metrics__values">
-            <div v-if="data.inference_ms != null"><dt>模型排序</dt><dd>{{ data.inference_ms.toFixed(2) }} ms</dd></div>
-            <div><dt>偏好重排</dt><dd>{{ data.rerank_ms.toFixed(2) }} ms</dd></div>
-            <div><dt>参与重排的候选</dt><dd>{{ data.candidate_count.toLocaleString('zh-CN') }} 部</dd></div>
-            <div v-if="model?.disk_fp16_mb != null"><dt>模型文件大小</dt><dd>{{ model.disk_fp16_mb.toFixed(1) }} MiB</dd></div>
-            <div v-if="model && data.strategy === 'cold_start_graph'"><dt>邻域向量</dt><dd>{{ model.gnn_layer }} 层</dd></div>
-          </dl>
-          <p v-if="data.inference_ms != null" class="daily-metrics__note">模型先为影片排序，再结合你的偏好调整候选顺序。</p>
-          <p v-else class="daily-metrics__note">本次从精选影片中筛选候选，再结合你的偏好调整顺序。</p>
-          <p v-if="change" class="daily-metrics__change">{{ change }}</p>
-          <div v-if="comparison" class="daily-metrics__study">
-            <h3><Target :size="16" aria-hidden="true" /> Hit@{{ comparison.cutoff }}</h3>
-            <p>{{ comparison.hits }} 部命中 / {{ comparison.evaluated_items }} 部参与对照 · {{ comparison.relevant_count }} 条测试交互</p>
-          </div>
-        </div>
-      </dialog>
     </template>
     <p v-if="actionError" class="inline-error daily-action-error" role="alert">{{ actionError }}</p>
   </section>

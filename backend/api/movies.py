@@ -9,7 +9,7 @@ from ..inference.engine import ModelSpec, ModelUnavailable
 from ..repositories.models import find_model
 from ..repositories.movies import MOVIE_LOCALES, catalog_page, genre_neighbors, movies_by_item_index, trending_movies
 from ..schemas.common import Page
-from ..schemas.movies import CatalogQuery, MovieDetail, MovieId, MovieSummary, SimilarMovie, SimilarMovies, TrendingMovie
+from ..schemas.movies import CatalogMovie, CatalogQuery, MovieDetail, MovieId, SimilarMovie, SimilarMovies, TrendingMovie
 from ..schemas.recommendations import ModelChoice
 from .model_dependencies import Models, require_online_model
 
@@ -18,9 +18,9 @@ router = APIRouter(prefix="/movies", tags=["movies"])
 
 
 @router.get("")
-def list_movies(conn: Database, query: Annotated[CatalogQuery, Query()]) -> Page[MovieSummary]:
+def list_movies(conn: Database, query: Annotated[CatalogQuery, Query()]) -> Page[CatalogMovie]:
     rows, total = catalog_page(conn, query)
-    return Page[MovieSummary](items=rows, page=query.page, page_size=query.page_size, total=total)
+    return Page[CatalogMovie](items=rows, page=query.page, page_size=query.page_size, total=total)
 
 
 def catalog_genres(conn: Database) -> list[str]:

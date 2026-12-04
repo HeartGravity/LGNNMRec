@@ -92,6 +92,7 @@ class RelatedMovie(BaseModel):
 
 
 class DailyMovie(RankedMovie):
+    overview: str | None = None
     matched_genres: list[str] = Field(default_factory=list)
     matched_era: bool = False
     matched_runtime: bool = False

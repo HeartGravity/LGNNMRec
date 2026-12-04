@@ -52,15 +52,17 @@ def tuning_movies(conn: Connection, mood: DailyMood, batch: int | None) -> tuple
     return matched, rows[start:start + ANCHORS_PER_BATCH], (current + 1) % batch_count if batch_count > 1 else None
 
 
-def daily_popular_movies(conn: Connection, genres: list[str], excluded: list[int], limit: int) -> list[dict]:
+def daily_popular_movies(conn: Connection, mood: DailyMood, excluded: list[int], limit: int) -> list[dict]:
+    exact, params = mood_filter(mood)
     return conn.execute(sql.SQL("""
         SELECT {}, (coalesce(ml_avg_rating, 3.3) * ml_rating_count + 3.3 * 350)
             / (ml_rating_count + 350) AS audience_score
         FROM lightgnn.movie_display
         WHERE ml_rating_count > 0 AND NOT (movie_id = ANY(%s))
-        ORDER BY (genres && %s::text[]) DESC, audience_score DESC, ml_rating_count DESC, movie_id
+        ORDER BY coalesce(({}), false) DESC, (genres && %s::text[]) DESC,
+            audience_score DESC, ml_rating_count DESC, movie_id
         LIMIT %s
-    """).format(MOVIE_COLUMNS), (excluded, genres, limit)).fetchall()
+    """).format(MOVIE_COLUMNS, exact), (excluded, *params, mood.genres, limit)).fetchall()
 
 
 def interaction_count(conn: Connection, actor: int, persona: int | None) -> int:
@@ -81,6 +83,13 @@ def movies_for_ids(conn: Connection, movie_ids: list[int]) -> list[dict]:
         "SELECT movie_id, item_idx, title FROM lightgnn.movie_display WHERE movie_id = ANY(%s) AND item_idx IS NOT NULL",
         (movie_ids,),
     ).fetchall()
+
+
+def daily_overviews(conn: Connection, movie_ids: list[int]) -> dict[int, str | None]:
+    rows = conn.execute(
+        "SELECT movie_id, overview FROM lightgnn.movie_display WHERE movie_id = ANY(%s)", (movie_ids,),
+    ).fetchall()
+    return {row["movie_id"]: row["overview"] for row in rows}
 
 
 def implicit_seeds(conn: Connection, actor: int, excluded: list[int]) -> list[dict]:
