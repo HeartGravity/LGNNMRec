@@ -9,30 +9,49 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 use([BarChart, HeatmapChart, ScatterChart, GridComponent, LegendComponent, TooltipComponent, VisualMapComponent, LabelLayout, CanvasRenderer])
 
-const props = defineProps<{ option: EChartsOption; label: string; height?: number }>()
-const emit = defineEmits<{ point: [string] }>()
+const props = defineProps<{
+  option: EChartsOption; label: string; height?: number; defer?: boolean; animateUpdates?: boolean; previewPoints?: boolean
+}>()
+const emit = defineEmits<{ point: [string]; 'point-preview': [string | null] }>()
 const container = ref<HTMLDivElement>()
 let chart: EChartsType | undefined
 let resize: ResizeObserver | undefined
+let intersection: IntersectionObserver | undefined
+let inView = !props.defer
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function render() {
-  const option = reducedMotion.matches ? { ...props.option, animation: false } : props.option
-  chart?.setOption(option, { notMerge: true })
+  const option = { ...props.option, animation: !reducedMotion.matches && (props.option.animation ?? true) }
+  chart?.setOption(option, { notMerge: !props.animateUpdates })
 }
 
 onMounted(() => {
   const element = container.value
   if (!element) return
-  resize = new ResizeObserver(() => {
-    if (!element.clientWidth || !element.clientHeight) return
+  const draw = () => {
+    if (!inView || !element.clientWidth || !element.clientHeight) return
     if (chart) chart.resize()
     else {
       chart = init(element)
       chart.on('click', event => { if (event.name) emit('point', event.name) })
+      if (props.previewPoints) {
+        chart.on('mouseover', 'series', event => { if (event.name) emit('point-preview', event.name) })
+        chart.on('mouseout', 'series', () => emit('point-preview', null))
+        chart.on('globalout', () => emit('point-preview', null))
+      }
       render()
     }
-  })
+  }
+  if (props.defer) {
+    intersection = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return
+      inView = true
+      intersection?.disconnect()
+      draw()
+    })
+    intersection.observe(element)
+  }
+  resize = new ResizeObserver(draw)
   resize.observe(element)
   reducedMotion.addEventListener('change', render)
 })
@@ -40,6 +59,7 @@ watch(() => props.option, render)
 onBeforeUnmount(() => {
   reducedMotion.removeEventListener('change', render)
   resize?.disconnect()
+  intersection?.disconnect()
   chart?.dispose()
 })
 </script>

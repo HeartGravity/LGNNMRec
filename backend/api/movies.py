@@ -3,8 +3,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from psycopg import sql
+from pydantic import TypeAdapter
 
-from ..core.database import Database, DatabasePool
+from ..core.catalog_cache import PublicCatalogCache
+from ..core.database import DatabasePool
 from ..inference.engine import ModelSpec, ModelUnavailable
 from ..repositories.models import find_model
 from ..repositories.movies import MOVIE_LOCALES, catalog_page, genre_neighbors, movies_by_item_index, trending_movies
@@ -15,39 +17,58 @@ from .model_dependencies import Models, require_online_model
 
 
 router = APIRouter(prefix="/movies", tags=["movies"])
+CATALOG_PAGE = TypeAdapter(Page[CatalogMovie])
+CATALOG_GENRES = TypeAdapter(list[str])
+TRENDING_MOVIES = TypeAdapter(list[TrendingMovie])
+MOVIE_DETAIL = TypeAdapter(MovieDetail)
 
 
 @router.get("")
-def list_movies(conn: Database, query: Annotated[CatalogQuery, Query()]) -> Page[CatalogMovie]:
-    rows, total = catalog_page(conn, query)
-    return Page[CatalogMovie](items=rows, page=query.page, page_size=query.page_size, total=total)
+def list_movies(pool: DatabasePool, cache: PublicCatalogCache, query: Annotated[CatalogQuery, Query()]) -> Page[CatalogMovie]:
+    def load():
+        with pool.connection() as conn:
+            rows, total = catalog_page(conn, query)
+        return Page[CatalogMovie](items=rows, page=query.page, page_size=query.page_size, total=total)
 
-
-def catalog_genres(conn: Database) -> list[str]:
-    rows = conn.execute("SELECT DISTINCT unnest(genres) AS genre FROM lightgnn.movies ORDER BY genre")
-    return [row["genre"] for row in rows]
+    if query.q or query.director or query.page > 10:
+        return load()
+    return cache.get_or_load("page", query.model_dump(mode="json"), 90, CATALOG_PAGE, load)
 
 
 @router.get("/genres")
-def list_genres(conn: Database) -> list[str]:
-    return catalog_genres(conn)
+def list_genres(pool: DatabasePool, cache: PublicCatalogCache) -> list[str]:
+    def load():
+        with pool.connection() as conn:
+            rows = conn.execute("SELECT DISTINCT unnest(genres) AS genre FROM lightgnn.movies ORDER BY genre").fetchall()
+        return [row["genre"] for row in rows]
+
+    return cache.get_or_load("genres", None, 900, CATALOG_GENRES, load)
 
 
 @router.get("/trending")
-def list_trending_movies(conn: Database, limit: Literal["10", "20"] = "10") -> list[TrendingMovie]:
-    return trending_movies(conn, int(limit))
+def list_trending_movies(pool: DatabasePool, cache: PublicCatalogCache, limit: Literal["10", "20"] = "10") -> list[TrendingMovie]:
+    def load():
+        with pool.connection() as conn:
+            rows = trending_movies(conn, int(limit))
+        return TRENDING_MOVIES.validate_python(rows)
+
+    return cache.get_or_load("trending", limit, 180, TRENDING_MOVIES, load)
 
 
 @router.get("/{movie_id}")
-def movie_detail(movie_id: MovieId, conn: Database) -> MovieDetail:
-    row = conn.execute(
-        sql.SQL("SELECT display.*, localized.* FROM lightgnn.movie_display AS display")
-        + MOVIE_LOCALES + sql.SQL(" WHERE display.movie_id = %s"),
-        (movie_id,),
-    ).fetchone()
-    if row is None:
-        raise HTTPException(404, "Movie not found")
-    return MovieDetail.model_validate(row)
+def movie_detail(movie_id: MovieId, pool: DatabasePool, cache: PublicCatalogCache) -> MovieDetail:
+    def load():
+        with pool.connection() as conn:
+            row = conn.execute(
+                sql.SQL("SELECT display.*, localized.* FROM lightgnn.movie_display AS display")
+                + MOVIE_LOCALES + sql.SQL(" WHERE display.movie_id = %s"),
+                (movie_id,),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Movie not found")
+        return MovieDetail.model_validate(row)
+
+    return cache.get_or_load("detail", movie_id, 300, MOVIE_DETAIL, load)
 
 
 @router.get("/{movie_id}/similar")

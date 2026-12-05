@@ -4,16 +4,30 @@ from typing import Annotated, Literal
 
 from fastapi import Path
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
-from .common import InputModel, Page
-from .movies import MovieSummary
+from .common import InputModel, Page, PageNumber, PageSize
+from .movies import Genre, MovieSummary
+from .profile import RuntimeBucket
 
 
 Split = Literal["train", "valid", "test", "unassigned"]
 TimelineFilter = Literal["all", "favorites", "negative", "views", "hidden"]
+CreditName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00]+$")]
 ViewId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)]
 ALLOWED_RATINGS = {Decimal(step) / 2 for step in range(1, 11)}
+
+
+class TimelineQuery(BaseModel):
+    filter: TimelineFilter = "all"
+    page: PageNumber = 1
+    page_size: PageSize = 20
+    genre: Genre | None = None
+    decade: Annotated[int, Field(ge=1870, le=2100, multiple_of=10)] | None = None
+    director: CreditName | None = None
+    actor: CreditName | None = None
+    month: Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")] | None = None
+    runtime: RuntimeBucket | None = None
 
 
 class ViewCreate(InputModel):
@@ -97,6 +111,7 @@ class TimelineEntry(BaseModel):
     override_rating: float | None
     is_hidden: bool
     dwell_seconds: int | None
+    view_count: int = 0
 
 
 class DatasetRating(BaseModel):

@@ -52,8 +52,8 @@ async function favorite() {
           :size="curated ? 'w342' : undefined" :eager="eager" />
         <span v-if="rank" class="movie-card__rank">#{{ rank }}</span>
         <span v-if="!curated && (combinedRating != null || movie.ml_avg_rating != null)" class="movie-card__score"
-          :title="combinedRating != null ? '综合评分（满分 10 分）' : 'MovieLens 平均评分（满分 5 分）'">
-          <Star :size="13" fill="currentColor" /> {{ combinedRating?.toFixed(2) ?? movie.ml_avg_rating?.toFixed(1) }}
+          :title="combinedRating != null ? '综合评分（满分 5 分）' : 'MovieLens 平均评分（满分 5 分）'">
+          <Star :size="13" fill="currentColor" /> {{ combinedRating != null ? (combinedRating / 2).toFixed(2) : movie.ml_avg_rating?.toFixed(1) }}
         </span>
       </div>
       <span class="movie-card__title" :title="movie.title">{{ movie.title }}</span>

@@ -378,6 +378,7 @@ html:has(.daily-dialog[open]) { overflow: hidden; }
 .daily-card-action-status { position: absolute; inset: auto auto 10px 12px; z-index: 1; color: var(--success); font-size: .76rem; }
 .daily-card-action-status--error { color: var(--error); }
 
+.recommendation-results-head { margin-block: clamp(10px, 1.9vw, 24px) 5px; }
 .recommendation-results-head h2 { font-size: clamp(1.25rem, 2.5vw, 1.8rem); font-weight: 720; }
 .recommendation-results-head span { font-size: .82rem; color: var(--muted); }
 .recommendation-film { min-width: 0; }
@@ -389,22 +390,26 @@ html:has(.daily-dialog[open]) { overflow: hidden; }
 .daily-list-move, .daily-list-enter-active, .daily-list-leave-active { transition: opacity .22s ease, transform .22s ease; }
 .daily-list-enter-from, .daily-list-leave-to { opacity: 0; transform: translateY(7px) scale(.97); }
 .daily-list-leave-active { position: absolute; pointer-events: none; max-width: 150px; }
-.movie-grid.recommendation-grid { position: relative; grid-template-columns: repeat(5, minmax(0, 1fr)); width: min(100%, 1110px); justify-self: center; }
-.daily-stills { display: grid; gap: 12px; min-width: 0; margin-top: 6px; }
-.daily-stills__head { align-items: center; }
+.movie-grid.recommendation-grid { position: relative; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.recommendation-grid .movie-card__title { font-size: clamp(.97rem, 1.3vw, 1.12rem); }
+.recommendation-grid .movie-card__meta { font-size: .86rem; }
+.recommendation-grid .film-card__ratings { font-size: .79rem; }
+.daily-stills { display: grid; gap: clamp(16px, 1.85vw, 24px); min-width: 0; margin-top: clamp(15px, 2.45vw, 35px); }
+.daily-stills__head { align-items: center; margin: 0; }
 .daily-stills__controls { display: flex; align-items: center; gap: 6px; }
 .daily-stills__controls > span { margin-right: 4px; }
 .daily-stills__controls .daily-icon-button { width: 34px; min-width: 34px; height: 32px; }
 .daily-stills__controls .daily-icon-button:hover { color: var(--accent-bright); border-color: var(--accent-line); }
-.daily-stills__viewport { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; overscroll-behavior-x: contain; }
-.daily-stills__track { --stills-gap: 12px; display: flex; width: max-content; }
-.daily-stills__group { display: grid; align-content: start; gap: var(--stills-gap); flex: none; padding: 4px var(--stills-gap) 7px 0; }
-.daily-stills__row { display: flex; gap: var(--stills-gap); }
-.daily-stills__row + .daily-stills__row { padding-inline-start: clamp(14px, 2.4vw, 34px); }
+.daily-stills__lanes { display: grid; gap: clamp(16px, 1.75vw, 24px); min-width: 0; }
+.daily-stills__viewport { min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.daily-stills__viewport::-webkit-scrollbar { display: none; }
+.daily-stills__viewport:focus-visible { outline-offset: -2px; }
+.daily-stills__track { --stills-gap: clamp(11px, 1.1vw, 16px); display: flex; width: max-content; }
+.daily-stills__row { display: flex; flex: none; gap: var(--stills-gap); padding: 3px var(--stills-gap) 3px 0; }
 .daily-stills__card {
   position: relative;
   flex: none;
-  width: clamp(220px, 24vw, 340px);
+  width: clamp(215px, 23vw, 322px);
   aspect-ratio: 16 / 9;
   border: 1px solid var(--line-strong);
   border-radius: 10px;
@@ -473,3 +478,5 @@ html:has(.daily-dialog[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .daily-live__light--pending, .daily-inference__skeleton { animation: none; }
 }
+.daily-run-link { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: .78rem; margin-top: 7px; }
+.daily-run-link:hover { color: var(--accent-bright); }

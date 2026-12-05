@@ -39,10 +39,20 @@ export type DailyMovie = Recommendation['items'][number] & {
   related: { movie_id: number; title: string; similarity: number; source: 'anchor' | 'history' } | null
 }
 export type DailyResult = Omit<Recommendation, 'items'> & {
+  run_id?: string | null
   items: DailyMovie[]
   reserve: DailyMovie | null
   candidate_count: number
   rerank_ms: number
+}
+
+export const runChannel = 'lightgnn-recommendation-runs'
+
+export function notifyRunSaved() {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel(runChannel)
+  channel.postMessage('saved')
+  channel.close()
 }
 
 export const defaultSelection = (): DailySelection => ({ genres: [], era: 'any', runtime: 'any', exploration: 50, anchors: [] })

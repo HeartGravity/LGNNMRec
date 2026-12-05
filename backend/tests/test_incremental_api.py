@@ -3,11 +3,13 @@ import tempfile
 import unittest
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from backend.core.database import get_db, get_pool
 from psycopg.types.json import Jsonb
+from redis.exceptions import ConnectionError as RedisConnectionError
 from backend.api.model_dependencies import get_manager
+from backend.core.catalog_cache import CatalogCache
 from backend.inference.manager import ModelManager
 from backend.main import create_app
 from db.import_common import ROOT
@@ -23,7 +25,9 @@ class IncrementalApiTests(unittest.TestCase):
         cls.stack = ExitStack()
         cls.addClassCleanup(cls.stack.close)
         cls.curve_dir = Path(cls.stack.enter_context(tempfile.TemporaryDirectory()))
-        cls.stack.enter_context(patch.dict(os.environ, {"LIGHTGNN_CURVES_PATH": str(cls.curve_dir / "pareto_curve_data.json")}))
+        cls.stack.enter_context(patch.dict(os.environ, {
+            "LIGHTGNN_CURVES_PATH": str(cls.curve_dir / "pareto_curve_data.json"), "LIGHTGNN_REDIS_URL": "",
+        }))
         cls.app = create_app()
         cls.client = cls.stack.enter_context(TestClient(cls.app, base_url="http://testserver/api/v1/"))
         cls.conn = cls.stack.enter_context(cls.app.state.db_pool.connection())
@@ -82,6 +86,7 @@ class IncrementalApiTests(unittest.TestCase):
         self.assertEqual(sum(own["runtime_buckets"].values()), 3)
         self.assertEqual(own["unrated_high_dwell"][0]["dwell_seconds"], 70)
         self.assertEqual(own["unrated_high_dwell"][0]["movie"]["movie_id"], 1)
+        self.assertEqual([(film["movie_id"], film["rating"]) for film in own["highlights"]], [(2, 4.5)])
 
         persona = self.get_json("personas")[0]["app_user_id"]
         self.switch(actor, persona)
@@ -150,6 +155,39 @@ class IncrementalApiTests(unittest.TestCase):
         self.assertEqual(cleared["baseline_rating"], original["rating"])
         self.switch(actor, None)
         self.assertEqual(self.get_json(path, headers=actor, params={"filter": "views"})["items"][0]["dwell_seconds"], 44)
+
+    def test_timeline_groups_days_and_applies_chart_filters_before_pagination(self):
+        actor = self.actor()
+        account_id = self.get_json("me", headers=actor)["user"]["app_user_id"]
+        self.preference(actor, 1, rating=4.5, is_favorite=True)
+        self.conn.execute("UPDATE lightgnn.app_movie_preferences SET updated_at = %s WHERE app_user_id = %s",
+                          ("2025-05-01T10:00:00+08:00", account_id))
+        for timestamp, seconds in (("2025-04-30T20:00:00+08:00", 20), ("2025-05-01T00:30:00+08:00", 30),
+                                   ("2025-05-01T11:00:00+08:00", 45)):
+            made = self.client.post("movies/1/views", headers=actor, json={"dwell_seconds": seconds})
+            self.assertEqual(made.status_code, 201)
+            self.conn.execute("UPDATE lightgnn.app_movie_views SET viewed_at = %s WHERE view_id = %s",
+                              (timestamp, made.json()["view_id"]))
+
+        path = "me/history/timeline"
+        first = self.get_json(path, headers=actor, params={"page_size": 1})
+        self.assertEqual(first["total"], 2)
+        self.assertEqual(len(first["items"]), 1)
+        merged = first["items"][0]
+        self.assertEqual((merged["kind"], merged["rating"], merged["view_count"], merged["dwell_seconds"]), ("interaction", 4.5, 2, 75))
+        self.assertEqual(merged["event_at"], "2025-05-01T03:00:00Z")
+        may = self.get_json(path, headers=actor, params={"month": "2025-05", "genre": "Animation", "decade": 1990})
+        self.assertEqual(may["total"], 1)
+        self.assertEqual((may["items"][0]["view_count"], may["items"][0]["dwell_seconds"]), (1, 45))
+        no_match = self.get_json(path, headers=actor, params={"genre": "Western"})
+        self.assertEqual(no_match["total"], 0)
+        self.assertEqual(self.get_json(path, headers=actor, params={"runtime": "<=90"})["total"], 2)
+        self.assertEqual(self.get_json(path, headers=actor, params={"runtime": ">150"})["total"], 0)
+        movie = self.get_json("movies/1")
+        for param, field in (("director", "directors"), ("actor", "cast_names")):
+            self.assertTrue(movie[field])
+            self.assertEqual(self.get_json(path, headers=actor, params={param: movie[field][0]})["total"], 2)
+        self.assertEqual(self.get_json("me/history/views", headers=actor)["total"], 3)
 
     def test_onboarding_and_persona_hits_use_current_recommendation_list(self):
         class TransactionPool:
@@ -292,6 +330,36 @@ class IncrementalApiTests(unittest.TestCase):
                     keys.append((-movie["combined_rating"], -movie["ml_rating_count"], movie["movie_id"]))
                 self.assertEqual(keys, sorted(keys))
 
+    def test_catalog_cache_reuses_public_data_without_sharing_user_counts(self):
+        store = {}
+        redis = Mock()
+        redis.get.side_effect = store.get
+        redis.set.side_effect = lambda key, value, **kwargs: store.update({key: value})
+        cache = CatalogCache(redis, "test")
+        first, second = self.actor(), self.actor()
+        self.view(first, 1, 30)
+        with patch.object(self.app.state, "catalog_cache", cache):
+            catalog = self.get_json("movies?sort=most_rated&page_size=2")
+            self.assertEqual(self.get_json("movies?page_size=2&sort=most_rated"), catalog)
+            self.assertEqual(redis.set.call_count, 1)
+            self.assertEqual(redis.set.call_args.kwargs["ex"], 90)
+            self.assertNotEqual(self.get_json("movies?page_size=2&sort=most_rated&page=2")["items"], catalog["items"])
+            self.assertEqual(redis.set.call_count, 2)
+
+            tuning = "me/recommendations/tuning?genres=Animation&batch=0"
+            a = self.get_json(tuning, headers=first)
+            b = self.get_json(tuning, headers=second)
+            self.assertEqual((a["interaction_count"], b["interaction_count"]), (1, 0))
+            self.assertEqual(a["candidates"], b["candidates"])
+            self.assertEqual(redis.set.call_count, 3)
+            self.assertNotIn(b"interaction_count", redis.set.call_args.args[1])
+
+            redis.get.side_effect = RedisConnectionError("unavailable")
+            self.assertEqual(self.get_json("movies?sort=most_rated&page_size=2"), catalog)
+            before = redis.get.call_count
+            self.assertEqual(self.get_json("movies?sort=most_rated&page_size=2"), catalog)
+            self.assertEqual(redis.get.call_count, before)
+
     def test_daily_strict_mood_preserves_graph_fallback_order(self):
         class TransactionPool:
             def connection(inner_self):
@@ -364,6 +432,63 @@ class IncrementalApiTests(unittest.TestCase):
                     graph = response.json()
                     self.assertEqual((graph["strategy"], graph["seed_count"]), ("cold_start_graph", 1))
                     self.assertNotIn(1, {item["movie"]["movie_id"] for item in graph["items"]})
+
+    def test_recommendation_run_ownership_and_snapshot_replay(self):
+        class TransactionPool:
+            def connection(inner_self):
+                return nullcontext(self.conn)
+
+        path = 'me/recommendation-runs'
+        with patch.dict(self.app.dependency_overrides, {get_pool: TransactionPool}):
+            actor, other = self.actor(), self.actor()
+            self.assertEqual(self.client.get(path).status_code, 401)
+            self.assertEqual(self.get_json(path, headers=actor)['total'], 0)
+
+            fallback = self.client.post('me/recommendations', headers=actor, json={})
+            self.assertEqual(fallback.status_code, 200, fallback.text)
+            fallback_run = path + '/' + fallback.json()['run_id']
+            self.assertEqual(self.get_json(fallback_run, headers=actor)['fallback'], 'no_seeds')
+
+            mood = {'genres': ['Sci-Fi'], 'exploration': 70, 'anchor_movie_ids': [1]}
+            response = self.client.post('me/recommendations', headers=actor, json=mood)
+            self.assertEqual(response.status_code, 200, response.text)
+            original = response.json()
+            record_path = path + '/' + original['run_id']
+            record = self.get_json(record_path, headers=actor)
+            self.assertEqual(record['result'], original)
+            self.assertEqual(len(record['layers']), record['model']['layers'])
+            self.assertEqual(len(record['candidates']), original['candidate_count'])
+            score = record['scores'][str(original['items'][0]['movie']['movie_id'])]
+            self.assertAlmostEqual(score['rerank_score'], sum(score[key] for key in (
+                'rank_prior', 'genre_bonus', 'era_bonus', 'runtime_bonus', 'exploration_adjustment', 'anchor_bonus',
+            )))
+            self.assertEqual(self.client.get(record_path, headers=other).status_code, 404)
+            self.assertEqual(self.get_json(path, headers=other)['total'], 0)
+
+            model = next(row['model_key'] for row in self.get_json('models')
+                         if row['is_online_enabled'] and row['model_key'] != original['model_key'])
+            body = {'model_key': model}
+            self.assertEqual(self.client.post(fallback_run + '/compare', headers=actor, json=body).status_code, 409)
+            self.assertEqual(self.client.post(record_path + '/compare', headers=other, json=body).status_code, 404)
+            self.assertEqual(self.client.post(record_path + '/compare', headers=actor, json={'model_key': original['model_key']}).status_code, 422)
+            first = self.client.post(record_path + '/compare', headers=actor, json=body)
+            self.assertEqual(first.status_code, 200, first.text)
+            alternate = first.json()
+            self.assertEqual(alternate['context'], record['context'])
+            self.assertEqual(alternate['model']['key'], model)
+            self.assertIsNone(alternate['result']['run_id'])
+            self.preference(actor, alternate['result']['items'][0]['movie']['movie_id'], is_hidden=True)
+            self.preference(actor, 2, is_favorite=True)
+            second = self.client.post(record_path + '/compare', headers=actor, json=body)
+            self.assertEqual(second.status_code, 200, second.text)
+            for key in ('context', 'candidates', 'scores'):
+                self.assertEqual(second.json()[key], alternate[key])
+            self.assertEqual(second.json()['result']['items'], alternate['result']['items'])
+            self.assertEqual(self.get_json(path, headers=actor)['total'], 2)
+
+            self.switch(actor, self.get_json('personas')[0]['app_user_id'])
+            self.assertEqual(self.get_json(path, headers=actor)['total'], 0)
+            self.assertEqual(self.client.get(record_path, headers=actor).status_code, 404)
 
     def test_home_rank_hero_material_and_persona_summaries(self):
         expected = self.conn.execute("""

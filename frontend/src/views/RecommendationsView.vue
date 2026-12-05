@@ -4,7 +4,7 @@ import { Activity, ChevronRight, Play, SlidersHorizontal, Target, UserRound, X }
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorMessage } from '../api/client'
-import { defaultSelection, eras, moodOf, runtimes, type DailyResult, type DailySelection, type TuningPreview } from '../api/daily'
+import { defaultSelection, eras, moodOf, notifyRunSaved, runtimes, type DailyResult, type DailySelection, type TuningPreview } from '../api/daily'
 import { engineLabel, loadModels, modelChoice, modelChoiceReady, modelsError, modelsLoading, onlineModels, selectModel } from '../api/models'
 import { changePreference, preferenceRevision } from '../api/preferences'
 import { accountContext, enterAsGuest, saveOnboarding, session, sessionApi } from '../api/session'
@@ -14,6 +14,7 @@ import RecommendationOnboarding from '../components/RecommendationOnboarding.vue
 import RecommendationStills from '../components/RecommendationStills.vue'
 import RequestState from '../components/RequestState.vue'
 import { genreLabel } from '../catalog'
+import { labUrl } from '../router'
 import { useRequest } from '../composables/useRequest'
 import './recommendations.css'
 
@@ -77,6 +78,7 @@ const modelName = computed(() => model.value
   ? (model.value.stage === 'teacher' ? `Teacher ${model.value.gnn_layer}L` : engineLabel(model.value))
   : data.value?.model_key || 'MovieLens 精选')
 const comparison = computed(() => includeHits.value ? data.value?.test_evaluation : null)
+const runHref = computed(() => data.value?.run_id ? `${labUrl}?run=${encodeURIComponent(data.value.run_id)}#records` : '')
 const eraLabel = computed(() => eras.find(era => era.value === mood.value.era)?.chip)
 const runtimeLabel = computed(() => runtimes.find(runtime => runtime.value === mood.value.runtime)?.chip)
 const listTitle = computed(() => {
@@ -159,6 +161,7 @@ watch(firstVisit, active => { if (active) mixerOpen.value = true })
 watch(loading, active => { if (!active) generating.value = false })
 watch(data, result => {
   if (!result) return
+  if (result.run_id) notifyRunSaved()
   const switched = previous !== null && result.model_key !== previous.model_key
   if (metricsExpanded.value) markMetricsRead(result)
   else if (!previous || switched) metricsUnread.value = switched || !metricsWereRead(result)
@@ -331,6 +334,7 @@ async function dismiss(movieId: number) {
               <button v-if="mood.exploration !== 50" type="button" aria-label="重置冷门探索度" @click="removeChip({ exploration: 50 })">探索 {{ mood.exploration }}% <X :size="13" /></button>
             </div>
             <p v-if="feedback || loading" class="recommendation-change" role="status">{{ loading ? '正在更新片单…' : feedback }}</p>
+            <a v-if="runHref" :href="runHref" class="daily-run-link">查看本次推理记录 <ChevronRight :size="14" aria-hidden="true" /></a>
           </div>
           <p v-if="error && data" class="inline-error" role="alert">{{ error }} <button type="button" class="text-button" @click="retry">重试</button></p>
           <ol v-if="featured.length" class="recommendation-feature-grid" aria-label="排名前五的推荐影片" :aria-busy="loading">

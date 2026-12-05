@@ -1,6 +1,6 @@
 from math import log1p
 
-from ..schemas.recommendations import ERAS, RUNTIMES, DailyMood, DailyMovie, RelatedMovie
+from ..schemas.recommendations import ERAS, RUNTIMES, DailyMood, DailyMovie, DailyScore, RelatedMovie
 from .engine import PreparedModel
 
 
@@ -17,6 +17,7 @@ def in_range(value: int | None, bounds: tuple[int | None, int | None] | None) ->
 def rerank_daily(
     candidates: list[tuple[dict, float]], mood: DailyMood, limit: int,
     model: PreparedModel | None = None, anchors: list[dict] | None = None, history: list[dict] | None = None,
+    *, evidence: dict[int, DailyScore] | None = None, candidate_offset: int = 0,
 ) -> list[DailyMovie]:
     anchors = anchors or []
     history = history or []
@@ -39,11 +40,13 @@ def rerank_daily(
         exact = (not has_genres or bool(genres)) and (era is None or era_match) and (runtime is None or runtime_match)
         popularity = min(1, log1p(movie["ml_rating_count"]) / RATING_COUNT_SCALE)
         # Ranks normalize uncalibrated score ranges across models. Explicit intent adds soft bonuses.
-        tuned = 1 - index / len(candidates) + .34 * bool(genres) + .19 * era_match + .19 * runtime_match
-        tuned += .22 * exploration * (1 - 2 * popularity)
-        if affinities is not None and anchors:
-            tuned += .22 * max(0.0, float(affinities[index, :len(anchors)].max()))
-        scored.append((tuned, index, exact, genres, era_match, runtime_match))
+        rank_prior = 1 - index / len(candidates)
+        genre_bonus, era_bonus, runtime_bonus = .34 * bool(genres), .19 * era_match, .19 * runtime_match
+        exploration_adjustment = .22 * exploration * (1 - 2 * popularity)
+        anchor_bonus = .22 * max(0.0, float(affinities[index, :len(anchors)].max())) if affinities is not None and anchors else 0.0
+        tuned = rank_prior + genre_bonus + era_bonus + runtime_bonus + exploration_adjustment + anchor_bonus
+        scored.append((tuned, index, exact, genres, era_match, runtime_match,
+                       (rank_prior, genre_bonus, era_bonus, runtime_bonus, exploration_adjustment, anchor_bonus)))
 
     matching = [point for point in scored if point[2]]
     if len(matching) < limit and (has_genres or era or runtime):
@@ -53,8 +56,15 @@ def rerank_daily(
         ordered = sorted(scored, reverse=True, key=lambda row: row[0])
 
     result = []
-    for rank, (_, index, exact, genres, era_match, runtime_match) in enumerate(ordered[:limit], 1):
+    for rank, (tuned, index, exact, genres, era_match, runtime_match, terms) in enumerate(ordered[:limit], 1):
         movie, original_score = candidates[index]
+        if evidence is not None:
+            prior, genre_bonus, era_bonus, runtime_bonus, exploration_adjustment, anchor_bonus = terms
+            evidence[movie['movie_id']] = DailyScore(
+                candidate_rank=candidate_offset + index + 1, rank_prior=prior, genre_bonus=genre_bonus,
+                era_bonus=era_bonus, runtime_bonus=runtime_bonus, exploration_adjustment=exploration_adjustment,
+                anchor_bonus=anchor_bonus, rerank_score=tuned, popular_reserve=candidate_offset > 0,
+            )
         related = None
         if affinities is not None:
             nearest = int(affinities[index].argmax())

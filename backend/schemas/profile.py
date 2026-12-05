@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -7,6 +7,10 @@ from .accounts import Me
 
 
 Index = Annotated[float, Field(ge=0, le=1)]
+RuntimeBucket = Literal["<=90", "91-120", "121-150", ">150"]
+RUNTIME_RANGES: dict[RuntimeBucket, tuple[int | None, int | None]] = {
+    "<=90": (None, 90), "91-120": (91, 120), "121-150": (121, 150), ">150": (151, None),
+}
 
 
 class TasteCard(BaseModel):
@@ -14,6 +18,7 @@ class TasteCard(BaseModel):
     archetype_subtitle: str
     badges: list[str]
     mainstream_index: Index
+    niche_index: Index
     strictness_index: Index
     genre_diversity: Index
     vintage_index: Index
@@ -71,6 +76,12 @@ class DwellMovie(BaseModel):
     movie: CompactMovie
     dwell_seconds: int
     view_count: int
+    watched: bool = False
+
+
+class HighlightMovie(CompactMovie):
+    rating: float | None
+    is_favorite: bool
 
 
 class TasteProfile(BaseModel):
@@ -85,3 +96,4 @@ class TasteProfile(BaseModel):
     top_actors: list[PersonTaste]
     activity_timeline: list[ActivityMonth]
     unrated_high_dwell: list[DwellMovie]
+    highlights: list[HighlightMovie]

@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
+from typing import Callable
 from zipfile import BadZipFile
 
 import numpy as np
@@ -65,19 +66,23 @@ class PreparedModel:
         return self.rank(self.embeddings[user_idx], excluded, limit)
 
     def recommend_new_user(
-        self, seeds: list[int], excluded: set[int], limit: int
+        self, seeds: list[int], excluded: set[int], limit: int,
+        *, on_layer: Callable[[int, float, float], None] | None = None,
     ) -> list[tuple[int, float]] | None:
         indices = self.item_indices(seeds)
         if not indices.size:
             return None
         current = np.zeros(self.spec.dim, dtype=np.float32)
         combined = current.copy()
-        for layer in self.item_layers:
+        for depth, layer in enumerate(self.item_layers, 1):
+            started = perf_counter() if on_layer else 0.0
             neighbors = layer[indices].mean(axis=0)
             if self.spec.residual:
                 neighbors += current
             current = neighbors
             combined += current
+            if on_layer:
+                on_layer(depth, (perf_counter() - started) * 1000, float(np.linalg.norm(current)))
         if self.spec.aggregation == "mean":
             combined /= self.spec.layers + 1
         if not combined.any():

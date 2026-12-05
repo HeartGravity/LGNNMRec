@@ -1,6 +1,7 @@
 from psycopg import Connection, sql
 
-from ..schemas.history import TimelineFilter
+from ..schemas.history import TimelineQuery
+from ..schemas.profile import RUNTIME_RANGES
 from .profile import visible_history
 
 
@@ -36,9 +37,9 @@ FILTERS = {
 EVENT_ORDER = sql.SQL("event_at DESC, kind DESC, movie_id DESC, view_id DESC NULLS LAST")
 
 
-def timeline_page(
-    conn: Connection, actor: int, persona: int | None, selection: TimelineFilter, limit: int, offset: int,
-) -> tuple[list[dict], int]:
+def timeline_page(conn: Connection, actor: int, persona: int | None, query: TimelineQuery) -> tuple[list[dict], int]:
+    selection = query.filter
+    limit, offset = query.page_size, (query.page - 1) * query.page_size
     if selection == "hidden" and persona is None:
         return [], 0
 
@@ -65,16 +66,47 @@ def timeline_page(
             events += sql.SQL(" UNION ALL ") + VIEW_EVENT
             params += (actor, persona)
 
+    filters = []
     source = ctes + sql.SQL(", events AS ({})").format(events)
-    total = conn.execute(source + sql.SQL(" SELECT count(*) AS total FROM events"), params).fetchone()["total"]
+    film_source = sql.SQL(" FROM events AS e")
+    if any(value is not None for value in (query.genre, query.decade, query.director, query.actor, query.runtime)):
+        film_source += sql.SQL(" JOIN lightgnn.movie_display AS m USING (movie_id)")
+    shortest, longest = RUNTIME_RANGES[query.runtime] if query.runtime else (None, None)
+    for value, condition in (
+        (query.genre, "%s = ANY(m.genres)"),
+        (query.decade, "m.release_year >= %s"),
+        (query.decade + 10 if query.decade is not None else None, "m.release_year < %s"),
+        (query.director, "%s = ANY(m.directors)"),
+        (query.actor, "%s = ANY(m.cast_names)"),
+        (shortest, "m.runtime_minutes >= %s"), (longest, "m.runtime_minutes <= %s"),
+        (query.month, "to_char(e.event_at AT TIME ZONE 'UTC', 'YYYY-MM') = %s"),
+    ):
+        if value is not None:
+            filters.append(sql.SQL(condition))
+            params += (value,)
+    where = sql.SQL(" WHERE ") + sql.SQL(" AND ").join(filters) if filters else sql.SQL("")
+    source += sql.SQL("""
+        , matched AS (SELECT e.*, (e.event_at AT TIME ZONE 'Asia/Shanghai')::date AS activity_day {} {})
+    """).format(film_source, where)
+    total = conn.execute(source + sql.SQL("""
+        SELECT count(*) AS total FROM (SELECT DISTINCT movie_id, activity_day FROM matched) AS days
+    """), params).fetchone()["total"]
     if not total or offset >= total:
         return [], total
 
     rows = conn.execute(
         source + sql.SQL("""
-            , page AS (SELECT * FROM events ORDER BY {} LIMIT %s OFFSET %s)
+            , grouped AS (
+                SELECT DISTINCT ON (movie_id, activity_day) movie_id, kind, view_id,
+                       max(matched.event_at) OVER day_films AS event_at, rating, watched_at, is_favorite, is_disliked,
+                       has_override, override_rating, is_hidden,
+                       sum(dwell_seconds) OVER day_films AS dwell_seconds, count(view_id) OVER day_films AS view_count
+                FROM matched
+                WINDOW day_films AS (PARTITION BY movie_id, activity_day)
+                ORDER BY movie_id, activity_day, kind, matched.event_at DESC, view_id DESC NULLS LAST
+            ), page AS (SELECT * FROM grouped ORDER BY {} LIMIT %s OFFSET %s)
             SELECT m.*, p.kind, p.view_id, p.event_at, p.rating, p.watched_at, p.is_favorite, p.is_disliked,
-                   p.has_override, p.override_rating, p.is_hidden, p.dwell_seconds
+                   p.has_override, p.override_rating, p.is_hidden, p.dwell_seconds, p.view_count
             FROM page AS p JOIN lightgnn.movie_display AS m USING (movie_id)
             ORDER BY {}
         """).format(EVENT_ORDER, EVENT_ORDER),

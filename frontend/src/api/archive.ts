@@ -22,6 +22,16 @@ export interface PersonTaste {
   representative_movies: ArchiveFilm[]
 }
 
+export interface ArchiveDwellFilm {
+  movie: ArchiveFilm
+  dwell_seconds: number
+  view_count: number
+  watched: boolean
+}
+
+export type ArchiveFacet = { kind: 'genre' | 'director' | 'actor' | 'month' | 'runtime'; value: string; label: string }
+  | { kind: 'decade'; value: number; label: string }
+
 export interface TasteProfile {
   context: Me
   is_cold_start: boolean
@@ -30,6 +40,7 @@ export interface TasteProfile {
     archetype_subtitle: string
     badges: string[]
     mainstream_index: number
+    niche_index: number
     strictness_index: number
     genre_diversity: number
     vintage_index: number
@@ -51,7 +62,8 @@ export interface TasteProfile {
   top_directors: PersonTaste[]
   top_actors: PersonTaste[]
   activity_timeline: { month: string; preference_count: number; view_count: number }[]
-  unrated_high_dwell: { movie: ArchiveFilm; dwell_seconds: number; view_count: number }[]
+  unrated_high_dwell: ArchiveDwellFilm[]
+  highlights: (ArchiveFilm & { rating: number | null; is_favorite: boolean })[]
 }
 
 export type TimelineFilter = 'all' | 'favorites' | 'negative' | 'views' | 'hidden'
@@ -69,4 +81,5 @@ export interface TimelineEntry {
   override_rating: number | null
   is_hidden: boolean
   dwell_seconds: number | null
+  view_count: number
 }

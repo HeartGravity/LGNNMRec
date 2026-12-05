@@ -1,6 +1,7 @@
 import type { EChartsOption } from 'echarts'
 import { genreLabel } from '../../catalog'
 import { modelLabel } from '../format'
+import { modelColor } from '../modelPresentation'
 import type { Accuracy, ComparisonModel, EvaluationModel, Explanation } from '../types'
 
 export const chartColors = ['#8be0f1', '#bca9ff', '#82d8b7', '#87aef2']
@@ -18,7 +19,12 @@ const splitLine = { lineStyle: { color: gridLine, type: 'dashed' as const } }
 const axisLine = { lineStyle: { color: gridLine } }
 const barStyle = { borderRadius: [4, 4, 0, 0] }
 const legend = { top: 1, left: 5, icon: 'roundRect', itemWidth: 9, itemHeight: 9, textStyle: { color: text } }
-const percentages = (value: number | null | undefined) => value == null ? '-' : +(value * 100).toFixed(3)
+const percentages = (value: number | null | undefined) => value == null ? null : +(value * 100).toFixed(3)
+export const evaluationMotion = { animationDuration: 320, animationDurationUpdate: 280, animationEasingUpdate: 'cubicOut' } as const
+const narrowModelLabels: EChartsOption['media'] = [
+  { query: { maxWidth: 430 }, option: { xAxis: { axisLabel: { rotate: 38 } } } },
+  { option: { xAxis: { axisLabel: { rotate: 0 } } } },
+]
 
 function categories(values: string[]) {
   return { type: 'category' as const, data: values, axisLabel: { ...axisLabel, interval: 0, rotate: values.length > 6 ? 20 : 0 }, axisLine, axisTick: { show: false } }
@@ -38,37 +44,58 @@ function bars(labels: string[], unit = ''): EChartsOption {
   }
 }
 
+function modelBar(row: EvaluationModel, value: number | null, secondary = false) {
+  const color = modelColor(row.model)
+  return {
+    id: row.model.model_key,
+    value: value ?? '-',
+    itemStyle: { color, opacity: secondary ? .42 : 1, borderColor: color, borderWidth: secondary ? 1 : 0 },
+  }
+}
+
 export function accuracyChart(rows: EvaluationModel[], metric: (row: EvaluationModel) => Accuracy | undefined): EChartsOption {
   return {
     ...bars(rows.map((row) => modelLabel(row.model)), '%'),
+    ...evaluationMotion,
+    media: narrowModelLabels,
     legend,
     series: [
-      { name: 'Recall', type: 'bar', barMaxWidth: 32, itemStyle: barStyle, data: rows.map((row) => percentages(metric(row)?.recall)) },
-      { name: 'NDCG', type: 'bar', barMaxWidth: 32, itemStyle: barStyle, data: rows.map((row) => percentages(metric(row)?.ndcg)) },
+      { id: 'recall', name: 'Recall', type: 'bar', barMaxWidth: 32, itemStyle: { ...barStyle, color: '#bac7d6' }, data: rows.map((row) => modelBar(row, percentages(metric(row)?.recall))) },
+      { id: 'ndcg', name: 'NDCG', type: 'bar', barMaxWidth: 32, itemStyle: { ...barStyle, color: '#bac7d6', opacity: .42 }, data: rows.map((row) => modelBar(row, percentages(metric(row)?.ndcg), true)) },
     ],
   }
 }
 
-export function sizeAccuracyChart(rows: EvaluationModel[], metric: (row: EvaluationModel) => Accuracy | undefined): EChartsOption {
+export function sizeAccuracyChart(rows: EvaluationModel[], metric: (row: EvaluationModel) => Accuracy | undefined, activeKey: string): EChartsOption {
+  const middle = Math.max(0, ...rows.map(row => row.model.disk_fp16_mb ?? 0)) / 2
   const data = rows.flatMap((row) => {
     const size = row.model.disk_fp16_mb
     const recall = metric(row)?.recall
-    return size == null || recall == null ? [] : [{
-      name: modelLabel(row.model),
-      value: [size, +(recall * 100).toFixed(3)],
-      itemStyle: { color: row.model.stage === 'student' ? chartColors[0] : chartColors[1] },
+    if (size == null || recall == null) return []
+    const key = row.model.model_key
+    const active = key === activeKey
+    return [{
+      id: key, name: key, value: [size, +(recall * 100).toFixed(3)],
+      symbolSize: active ? 13 : 9,
+      itemStyle: { color: modelColor(row.model), borderWidth: active ? 1.5 : 0, borderColor: '#f4f3f2' },
+      label: { show: active, formatter: modelLabel(row.model), position: size > middle ? 'left' as const : 'right' as const },
     }]
   })
+  const names = new Map(rows.map(({ model }) => [model.model_key, modelLabel(model)]))
   return {
-    animationDuration: 400,
-    grid: { left: 14, right: 40, top: 25, bottom: 39, containLabel: true },
+    ...evaluationMotion,
+    grid: { left: 14, right: 32, top: 30, bottom: 37, containLabel: true },
     xAxis: { ...scale(''), name: 'FP16 包体 (MiB)', nameLocation: 'middle', nameGap: 29, nameTextStyle: { color: text } },
     yAxis: { ...scale('%'), scale: true },
-    tooltip: { ...tooltip, trigger: 'item' },
+    tooltip: { ...tooltip, trigger: 'item', formatter: params => {
+      const item = Array.isArray(params) ? params[0] : params
+      const [size, recall] = item.value as [number, number]
+      return `${names.get(item.name) ?? item.name}\nFP16 ${size.toFixed(2)} MiB\nRecall ${recall.toFixed(2)}%`
+    } },
     series: [{
-      type: 'scatter', data, symbolSize: 11, labelLayout: { hideOverlap: true },
-      label: { show: true, position: 'top', color: text, formatter: '{b}', fontSize: 11 },
-      emphasis: { scale: 1.4 },
+      id: 'size-recall', type: 'scatter', data,
+      label: { distance: 8, color: '#e2e6ee', fontSize: 11, fontWeight: 650 },
+      emphasis: { scale: 1.3 },
     }],
   }
 }
@@ -76,11 +103,13 @@ export function sizeAccuracyChart(rows: EvaluationModel[], metric: (row: Evaluat
 export function retentionChart(rows: EvaluationModel[]): EChartsOption {
   return {
     ...bars(rows.map(({ model }) => modelLabel(model)), '%'),
+    ...evaluationMotion,
+    media: narrowModelLabels,
     yAxis: { ...scale('%'), max: 100 },
     legend,
     series: [
-      { name: '边保留率', type: 'bar', barMaxWidth: 35, itemStyle: barStyle, data: rows.map(({ model }) => percentages(model.edge_preserve_ratio)) },
-      { name: '嵌入保留率', type: 'bar', barMaxWidth: 35, itemStyle: barStyle, data: rows.map(({ model }) => percentages(model.emb_preserve_ratio)) },
+      { id: 'edges', name: '边保留率', type: 'bar', barMaxWidth: 35, itemStyle: { ...barStyle, color: '#bac7d6' }, data: rows.map(row => modelBar(row, percentages(row.model.edge_preserve_ratio))) },
+      { id: 'embeddings', name: '嵌入保留率', type: 'bar', barMaxWidth: 35, itemStyle: { ...barStyle, color: '#bac7d6', opacity: .42 }, data: rows.map(row => modelBar(row, percentages(row.model.emb_preserve_ratio), true)) },
     ],
   }
 }
@@ -88,12 +117,14 @@ export function retentionChart(rows: EvaluationModel[]): EChartsOption {
 export function resourceChart(rows: EvaluationModel[], metric: (row: EvaluationModel) => number | null | undefined, unit: string): EChartsOption {
   return {
     ...bars(rows.map(({ model }) => modelLabel(model)), unit ? ` ${unit}` : ''),
+    ...evaluationMotion,
+    media: narrowModelLabels,
     grid: { left: 10, right: 12, top: 20, bottom: 16, containLabel: true },
     series: [{
-      type: 'bar', barMaxWidth: 45, itemStyle: barStyle,
+      id: 'resource', type: 'bar', barMaxWidth: 45, itemStyle: barStyle,
       data: rows.map((row) => {
         const value = metric(row)
-        return { value: value == null ? '-' : +value.toFixed(3), itemStyle: { color: row.model.stage === 'student' ? chartColors[0] : chartColors[1] } }
+        return modelBar(row, value == null ? null : +value.toFixed(3))
       }),
     }],
   }

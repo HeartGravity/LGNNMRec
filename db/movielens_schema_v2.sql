@@ -467,6 +467,19 @@ CREATE INDEX benchmark_logs_source_model_idx ON lightgnn.benchmark_logs (
     created_at DESC
 );
 
+CREATE TABLE lightgnn.recommendation_runs (
+    run_id uuid PRIMARY KEY,
+    app_user_id bigint NOT NULL REFERENCES lightgnn.app_users (app_user_id) ON DELETE CASCADE,
+    persona_app_user_id bigint REFERENCES lightgnn.app_users (app_user_id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    snapshot jsonb NOT NULL,
+    analysis jsonb NOT NULL
+);
+
+CREATE INDEX recommendation_runs_owner_time_idx ON lightgnn.recommendation_runs (
+    app_user_id, persona_app_user_id, created_at DESC, run_id DESC
+);
+
 -- 后端登录账号可加入此角色；基础数据与预设 Persona 由管理账号写入。
 ALTER TABLE lightgnn.app_users ENABLE ROW LEVEL SECURITY;
 
@@ -486,6 +499,7 @@ GRANT SELECT ON lightgnn.movielens_users, lightgnn.movies, lightgnn.ratings,
 GRANT SELECT, INSERT, UPDATE, DELETE ON lightgnn.app_users, lightgnn.app_movie_views,
     lightgnn.app_movie_preferences TO lightgnn_app;
 GRANT INSERT ON lightgnn.benchmark_logs TO lightgnn_app;
+GRANT SELECT, INSERT ON lightgnn.recommendation_runs TO lightgnn_app;
 GRANT SELECT (
     log_id, source, model_key, device_name, cold_load_ms,
     inference_latency_ms, peak_rss_mb, top20_jaccard, payload, created_at

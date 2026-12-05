@@ -27,15 +27,15 @@ class IncrementalTests(unittest.TestCase):
                  directors=["Director"], cast_names=["Actor"], first_at=when, last_at=when, activity_at=when,
                  watched_at=None, is_favorite=i == 4, is_disliked=False, view_months={}, visits=0, dwell=0)
             for i, (year, minutes, counts, genre) in enumerate([
-                (1950, 90, 9999, "Action"), (1990, 120, 10000, "Drama"),
-                (1999, 150, 20000, "Action"), (2000, 151, 0, "Drama"),
+                (1950, 90, 99, "Action"), (1990, 120, 100, "Drama"),
+                (1999, 150, 999, "Action"), (2000, 151, 1000, "Drama"),
             ], 1)
         ]
         result = taste_summary(context, movies, 3.5, 1, 1)
         card = result.persona_card
         self.assertEqual(card.archetype_title, "经典回望者")
         self.assertEqual(card.badges, ["经典回望者", "严选影评人"])
-        self.assertEqual((card.vintage_index, card.genre_diversity, card.mainstream_index), (.75, .5, .5))
+        self.assertEqual((card.vintage_index, card.genre_diversity, card.mainstream_index, card.niche_index), (.75, .5, .25, .25))
         self.assertAlmostEqual(card.strictness_index, 2 / 3)
         self.assertEqual(result.runtime_buckets, {"<=90": 1, "91-120": 1, "121-150": 1, ">150": 1})
         self.assertEqual(result.overview.rating_delta, -1.5)

@@ -1,29 +1,35 @@
 from time import perf_counter
 from typing import Annotated
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from psycopg import Connection
+from pydantic import TypeAdapter
 
 from ..core.authentication import CurrentSession, Session, get_session_with_pool
+from ..core.catalog_cache import PublicCatalogCache
 from ..core.database import Database, DatabasePool
-from ..inference.daily import rerank_daily
 from ..inference.engine import ModelSpec, ModelUnavailable
-from ..repositories.daily import daily_overviews, daily_popular_movies, implicit_seeds, interaction_count, movies_for_ids, persona_seeds, tuning_movies
+from ..inference.recommendation_runs import run_daily
+from ..repositories.daily import implicit_seeds, interaction_count, movies_for_ids, persona_seeds, tuning_movies
 from ..repositories.dataset import find_persona_user, training_items
 from ..repositories.evaluation import labeled_items
 from ..repositories.models import find_model
 from ..repositories.movies import movie_feedback, movies_by_item_index, popular_movies
-from ..schemas.common import DatasetUserId, DatasetUserIndex
+from ..repositories.recommendation_runs import find_run, insert_run, list_runs
+from ..schemas.common import DatasetUserId, DatasetUserIndex, PageNumber, PageSize
 from ..schemas.movies import MovieSummary
 from ..schemas.recommendations import (
-    DailyRecommendation, DailyRequest, DailyTuning, DailyTuningQuery, ModelChoice, RankedMovie, Recommendation,
+    DailyCandidates, DailyMood, DailyRecommendation, DailyRequest, DailyTuning, DailyTuningQuery, ModelChoice, RankedMovie, Recommendation,
     TestEvaluation, TopK,
 )
+from ..schemas.recommendation_runs import RecommendationSnapshot, ReplayRequest, RunAnalysis, RunDetail, RunList
 from .model_dependencies import Models, require_indexed_user, require_online_model
 
 
 router = APIRouter(tags=["recommendations"])
 RecommendationSession = Annotated[Session, Depends(get_session_with_pool)]
+DAILY_CANDIDATES = TypeAdapter(DailyCandidates)
 
 
 def with_movie_details(
@@ -147,11 +153,19 @@ def my_recommendations(
 
 @router.get("/me/recommendations/tuning")
 def daily_tuning(
-    conn: Database, session: CurrentSession, tuning: Annotated[DailyTuningQuery, Query()],
+    conn: Database, session: CurrentSession, cache: PublicCatalogCache, tuning: Annotated[DailyTuningQuery, Query()],
 ) -> DailyTuning:
-    count, candidates, next_batch = tuning_movies(conn, tuning, tuning.batch)
+    def load():
+        count, candidates, next_batch = tuning_movies(conn, tuning, tuning.batch)
+        return DailyCandidates(matched_count=count, candidates=candidates, next_batch=next_batch)
+
+    key = tuning.model_dump(mode="json")
+    key["genres"] = sorted(set(tuning.genres))
+    if tuning.batch is None:
+        key.pop("exploration")
+    preview = cache.get_or_load("daily-candidates", key, 180, DAILY_CANDIDATES, load)
     return DailyTuning(
-        matched_count=count, candidates=candidates, next_batch=next_batch,
+        matched_count=preview.matched_count, candidates=preview.candidates, next_batch=preview.next_batch,
         interaction_count=interaction_count(conn, session.user.app_user_id, session.persona_id),
     )
 
@@ -160,8 +174,7 @@ def daily_tuning(
 def daily_recommendations(
     body: DailyRequest, pool: DatabasePool, manager: Models, session: RecommendationSession,
 ) -> DailyRecommendation:
-    pool_size, top_k = 200, 20
-    display_limit = top_k + 1
+    started = perf_counter()
     actor = session.user.app_user_id
     persona = session.persona_id
     test_items = None
@@ -206,62 +219,53 @@ def daily_recommendations(
             if user or seed_indices:
                 spec = ModelSpec.from_registry(registry)
 
-    model = None
-    ranking = []
-    latency = None
-    if spec is not None:
-        model = manager.get(spec)
-        started = perf_counter()
-        ranking = (model.recommend_user(user["user_idx"], excluded, pool_size) if user
-                   else model.recommend_new_user(seed_indices, excluded, pool_size)) or []
-        latency = (perf_counter() - started) * 1000
-
+    snapshot = RecommendationSnapshot.model_validate({
+        'mood': body.model_dump(include=set(DailyMood.model_fields)),
+        'fallback_genres': body.genres or session.user.preferred_genres,
+        'anchors': anchors, 'history': history, 'user': user,
+        'excluded_indices': sorted(excluded), 'excluded_movie_ids': sorted(set(excluded_ids)),
+        'test_items': sorted(test_items) if test_items is not None else None,
+    })
+    analysis = run_daily(pool, manager, snapshot, spec, context_ms=(perf_counter() - started) * 1000)
+    analysis.result.run_id = uuid4()
     with pool.connection() as conn:
-        if ranking:
-            detailed = movies_by_item_index(conn, [index for index, _ in ranking])
-            if len(detailed) != len(ranking):
-                raise ModelUnavailable("Model results are missing item_idx mappings in PostgreSQL")
-            candidates = [(detailed[index], score) for index, score in ranking]
-        else:
-            popular_mood = body if body.genres else body.model_copy(update={"genres": session.user.preferred_genres})
-            rows = daily_popular_movies(conn, popular_mood, excluded_ids, pool_size)
-            candidates = [(row, row["audience_score"]) for row in rows]
-        reserve = []
-        if ranking and len(candidates) < display_limit and not user:
-            reserve = daily_popular_movies(
-                conn, body, excluded_ids + [movie["movie_id"] for movie, _ in candidates], display_limit - len(candidates),
-            )
+        insert_run(conn, actor, persona, snapshot, analysis)
+    return analysis.result
 
-    started = perf_counter()
-    items = rerank_daily(candidates, body, display_limit, model if ranking else None, anchors, history[:8])
-    if reserve:
-        extra = rerank_daily([(row, row["audience_score"]) for row in reserve], body, display_limit - len(items))
-        for entry in extra:
-            entry.rank += len(items)
-        items.extend(extra)
-    replacement = items.pop() if len(items) > top_k else None
-    comparison = None
-    if test_items is not None:
-        for entry in items:
-            entry.hit = entry.movie.item_idx in test_items
-        if replacement:
-            replacement.hit = replacement.movie.item_idx in test_items
-        hits = sum(entry.hit is True for entry in items)
-        comparison = TestEvaluation(
-            cutoff=top_k, evaluated_items=len(items), relevant_count=len(test_items),
-            hits=hits, hit_at_k=bool(hits) if test_items else None,
-        )
-    rerank_ms = (perf_counter() - started) * 1000
-    if items:
-        featured = items[:5]
-        with pool.connection() as conn:
-            overviews = daily_overviews(conn, [item.movie.movie_id for item in featured])
-        for item in featured:
-            item.overview = overviews.get(item.movie.movie_id)
-    strategy = ("dataset" if user else "cold_start_graph") if ranking else "popular"
-    return DailyRecommendation(
-        strategy=strategy, model_key=spec.key if ranking and spec else None, **(user or {}),
-        inference_ms=latency if ranking else None, rerank_ms=rerank_ms, seed_count=len(seed_indices),
-        top_k=top_k, candidate_count=len(candidates) + len(reserve), items=items, reserve=replacement,
-        test_evaluation=comparison,
-    )
+
+@router.get('/me/recommendation-runs')
+def recommendation_runs(
+    pool: DatabasePool, session: RecommendationSession, page: PageNumber = 1, page_size: PageSize = 12,
+) -> RunList:
+    with pool.connection() as conn:
+        rows, total = list_runs(conn, session.user.app_user_id, session.persona_id, page_size, (page - 1) * page_size)
+    return RunList(items=rows, total=total, page=page, page_size=page_size)
+
+
+def require_run(pool: DatabasePool, session: RecommendationSession, run_id: UUID) -> dict:
+    with pool.connection() as conn:
+        run = find_run(conn, session.user.app_user_id, session.persona_id, run_id)
+    if run is None:
+        raise HTTPException(404, 'Recommendation run not found')
+    return run
+
+
+@router.get('/me/recommendation-runs/{run_id}')
+def recommendation_run(run_id: UUID, pool: DatabasePool, session: RecommendationSession) -> RunDetail:
+    run = require_run(pool, session, run_id)
+    return RunDetail(run_id=run['run_id'], created_at=run['created_at'], **run['analysis'])
+
+
+@router.post('/me/recommendation-runs/{run_id}/compare')
+def compare_recommendation_run(
+    run_id: UUID, body: ReplayRequest, pool: DatabasePool, manager: Models, session: RecommendationSession,
+) -> RunAnalysis:
+    run = require_run(pool, session, run_id)
+    snapshot = RecommendationSnapshot.model_validate(run['snapshot'])
+    if not snapshot.can_run_model:
+        raise HTTPException(409, 'The recorded recommendation has no MovieLens user or seed films')
+    if body.model_key == (run['analysis'].get('model') or {}).get('key'):
+        raise HTTPException(422, 'Select a different model from the recorded run')
+    with pool.connection() as conn:
+        spec = ModelSpec.from_registry(require_online_model(find_model(conn, body.model_key), body.model_key))
+    return run_daily(pool, manager, snapshot, spec)

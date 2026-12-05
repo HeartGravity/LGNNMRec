@@ -20,6 +20,7 @@ from .api.movies import router as movie_router
 from .api.profile import router as profile_router
 from .api.recommendations import router as recommendation_router
 from .core.authentication import password_hasher
+from .core.catalog_cache import create_catalog_cache
 from .core.database import Database, create_pool
 from .core.model_runtime import prepare_models
 from .inference.engine import ModelUnavailable
@@ -51,10 +52,12 @@ def create_app() -> FastAPI:
             raise ValueError("LIGHTGNN_SESSION_HOURS must be between 1 and 720.")
         app.state.session_hours = hours
         pool = create_pool(config)
+        cache = create_catalog_cache(config)
         try:
             await run_in_threadpool(pool.open, wait=True, timeout=10)
             await run_in_threadpool(verify_schema, pool)
             app.state.db_pool = pool
+            app.state.catalog_cache = cache
             app.state.catalog_rating_mean = CatalogRatingMean()
             app.state.dummy_password_hash = await run_in_threadpool(password_hasher.hash, token_urlsafe(32))
             app.state.model_manager = await run_in_threadpool(prepare_models, pool, config)
@@ -63,6 +66,7 @@ def create_app() -> FastAPI:
             app.state.curves_training_root = None if configured else ROOT
             yield
         finally:
+            await run_in_threadpool(cache.close)
             await run_in_threadpool(pool.close)
 
     app = FastAPI(title="LightGNN Movie API", version="0.3.0", lifespan=lifespan)

@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from datetime import UTC
 from statistics import fmean
 from typing import Annotated
 
@@ -9,14 +10,13 @@ from ..core.database import Database
 from ..repositories.profile import taste_movies
 from ..schemas.accounts import Me
 from ..schemas.profile import (
-    ActivityMonth, CompactMovie, DwellMovie, GenreTaste, PersonTaste, TasteCard, TasteOverview, TasteProfile,
+    RUNTIME_RANGES, ActivityMonth, CompactMovie, DwellMovie, GenreTaste, HighlightMovie, PersonTaste, TasteCard, TasteOverview, TasteProfile,
 )
 from .auth import load_persona
 
 
 router = APIRouter(prefix="/me/profile", tags=["current session"])
 ProfileLimit = Annotated[int, Query(ge=1, le=20)]
-RUNTIME_BUCKETS = ((90, "<=90"), (120, "91-120"), (150, "121-150"), (float("inf"), ">150"))
 
 
 def people_summary(movies: list[dict], field: str, limit: int) -> list[PersonTaste]:
@@ -55,12 +55,12 @@ def taste_summary(
             decades[year // 10 * 10] += 1
         minutes = movie["runtime_minutes"]
         if minutes is not None:
-            bucket = next(label for upper, label in RUNTIME_BUCKETS if minutes <= upper)
+            bucket = next(label for label, (_, upper) in RUNTIME_RANGES.items() if upper is None or minutes <= upper)
             runtimes[bucket] += 1
         if movie["rating"] is not None:
             ratings.append(float(movie["rating"]))
         if movie["activity_at"] is not None:
-            preferences_by_month[movie["activity_at"].strftime("%Y-%m")] += 1
+            preferences_by_month[movie["activity_at"].astimezone(UTC).strftime("%Y-%m")] += 1
         visits_by_month.update(movie["view_months"] or {})
 
     average = fmean(ratings) if ratings else None
@@ -76,7 +76,8 @@ def taste_summary(
     assignments = sum(len(films) for films in genres.values())
     diversity = 1 - sum((len(films) / assignments) ** 2 for films in genres.values()) if assignments else 0
     vintage = sum(year < 2000 for year in years) / len(years) if years else 0
-    mainstream = sum(m["ml_rating_count"] >= 10000 for m in movies) / count if count else 0
+    mainstream = sum(m["ml_rating_count"] >= 1000 for m in movies) / count if count else 0
+    niche = sum(m["ml_rating_count"] < 100 for m in movies) / count if count else 0
     strictness = (5 - average) / 4.5 if average is not None else 0
     traits = [(vintage >= .6, "经典回望者"), (strictness >= .6, "严选影评人"),
               (diversity >= .75, "多题材探索者"), (mainstream >= .6, "热门片鉴赏者")]
@@ -85,12 +86,16 @@ def taste_summary(
     subtitle = f"已探索 {count} 部电影，留下 {len(ratings)} 次评分。" if count else "浏览或评价电影后生成口味画像。"
     dwell = sorted((m for m in movies if m["rating"] is None and not m["is_disliked"] and m["dwell"] > 0),
                    key=lambda m: (-m["dwell"], m["movie_id"]))
+    highlights = sorted(
+        (m for m in movies if not m["is_disliked"] and (m["is_favorite"] or (m["rating"] or 0) >= 4)),
+        key=lambda m: (-bool(m["is_favorite"]), -(m["rating"] or 0), m["movie_id"]),
+    )
     stars = Counter(ratings)
     return TasteProfile(
         context=context, is_cold_start=not count,
         persona_card=TasteCard(
             archetype_title=title, archetype_subtitle=subtitle, badges=badges, mainstream_index=mainstream,
-            strictness_index=strictness, genre_diversity=diversity, vintage_index=vintage,
+            niche_index=niche, strictness_index=strictness, genre_diversity=diversity, vintage_index=vintage,
         ),
         overview=TasteOverview(
             movie_count=count, interaction_count=preferences_by_month.total() + visits_by_month.total(),
@@ -107,7 +112,7 @@ def taste_summary(
             first_release_year=min(years, default=None), last_release_year=max(years, default=None),
         ),
         genre_preferences=profile_genres, decade_distribution=dict(sorted(decades.items())),
-        runtime_buckets={label: runtimes[label] for _, label in RUNTIME_BUCKETS} if count else {},
+        runtime_buckets={label: runtimes[label] for label in RUNTIME_RANGES} if count else {},
         top_directors=people_summary(movies, "directors", top_people),
         top_actors=people_summary(movies, "cast_names", top_people),
         activity_timeline=[
@@ -115,9 +120,10 @@ def taste_summary(
             for m in sorted(preferences_by_month.keys() | visits_by_month.keys())
         ],
         unrated_high_dwell=[
-            DwellMovie(movie=CompactMovie.model_validate(m), dwell_seconds=m["dwell"], view_count=m["visits"])
+            DwellMovie(movie=CompactMovie.model_validate(m), dwell_seconds=m["dwell"], view_count=m["visits"], watched=m["watched_at"] is not None)
             for m in dwell[:top_unrated]
         ],
+        highlights=[HighlightMovie.model_validate(movie) for movie in highlights[:4]],
     )
 
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Activity, Layers3 } from 'lucide-vue-next'
+import { Activity, ArrowDownRight, ArrowUpRight, Layers3 } from 'lucide-vue-next'
 import type { EChartsOption } from 'echarts'
 import { LineChart } from 'echarts/charts'
 import { use } from 'echarts/core'
@@ -8,7 +8,8 @@ import { api } from '../api/client'
 import RequestState from '../components/RequestState.vue'
 import { useRequest } from '../composables/useRequest'
 import ChartSurface from './charts/ChartSurface.vue'
-import { number, numberWithUnit, percent } from './format'
+import { evaluationMotion } from './charts/options'
+import { numberWithUnit, percent } from './format'
 import type { CurvePoint, EvaluationCurves } from './types'
 
 use([LineChart])
@@ -29,6 +30,7 @@ const axisKey = ref<keyof typeof axes>('edges')
 const metric = ref<'recall20' | 'ndcg20'>('recall20')
 const showFrontier = ref(true)
 const checkpointKey = ref('')
+const previewKey = ref<string | null>(null)
 const selectedAxis = computed(() => axes[axisKey.value])
 const metricLabel = computed(() => metric.value === 'recall20' ? 'Recall@20' : 'NDCG@20')
 const groups = computed(() => versions.map(version => ({
@@ -51,16 +53,52 @@ watch(checkpoints, (available) => {
       ?? available.find(entry => entry.point.is_online_enabled)?.point.model_key ?? available[0]?.point.model_key ?? ''
   }
 })
-const checkpoint = computed(() => checkpoints.value.find(entry => entry.point.model_key === checkpointKey.value)?.point)
+const checkpoint = computed(() => checkpoints.value.find(entry => entry.point.model_key === (previewKey.value ?? checkpointKey.value))?.point)
+const teacher = computed(() => request.data.value?.baselines.teacher)
+const isTeacher = computed(() => checkpoint.value?.model_key === teacher.value?.model_key && !!teacher.value)
+const isBaseline = computed(() => baselines.value.some(entry => entry.point.model_key === checkpoint.value?.model_key))
+const sizeChange = computed(() => {
+  const size = checkpoint.value?.disk_fp16_mib
+  const baseline = teacher.value?.disk_fp16_mib
+  return size != null && baseline != null && baseline > 0 ? 1 - size / baseline : null
+})
+const relativeRecall = computed(() => {
+  const point = checkpoint.value
+  if (point?.recall_vs_teacher_pct != null) return point.recall_vs_teacher_pct / 100
+  const baseline = teacher.value?.recall20
+  return point?.recall20 != null && baseline != null && baseline > 0 ? point.recall20 / baseline : null
+})
+const measuredPercent = (value: number | null, digits = 2) => value == null ? '未记录' : percent(value, digits)
+const measuredSize = (value: number | null) => value == null ? '未记录' : numberWithUnit(value, 'MiB')
+function pairedValues(left: number | null, right: number | null, format: (value: number | null) => string, empty = '未记录') {
+  return left == null && right == null ? empty : `${format(left)} / ${format(right)}`
+}
+const targets = (point: CurvePoint) => {
+  return pairedValues(point.target_edge_ratio, point.target_emb_ratio, value => measuredPercent(value, 1), isBaseline.value ? '不适用' : '未记录')
+}
+const facts = computed(() => {
+  const point = checkpoint.value
+  if (!point) return []
+  return [
+    { label: '剪枝目标 · 边 / 嵌入', value: targets(point) },
+    { label: '实际保留 · 边 / 嵌入', value: pairedValues(point.edge_preserve_ratio, point.emb_preserve_ratio, value => measuredPercent(value, 1)) },
+    { label: 'FP16 / FP32 包体', value: pairedValues(point.disk_fp16_mib, point.disk_fp32_mib, measuredSize) },
+    { label: '端侧稀疏物品表', value: measuredSize(point.mobile_sparse_mib) },
+  ]
+})
+
+watch([axisKey, metric, showFrontier, request.data], () => { previewKey.value = null })
 
 function selectCheckpoint(key: string) {
-  if (checkpoints.value.some(entry => entry.point.model_key === key)) checkpointKey.value = key
+  if (!checkpoints.value.some(entry => entry.point.model_key === key)) return
+  checkpointKey.value = key
+  previewKey.value = null
 }
 function plotted(points: CurvePoint[]) {
   return points.flatMap(point => {
     const cost = selectedAxis.value.cost(point)
     const score = point[metric.value]
-    return cost == null || score == null ? [] : [{ name: point.model_key, value: [cost, score * 100] as [number, number] }]
+    return cost == null || score == null ? [] : [{ id: point.model_key, name: point.model_key, value: [cost, score * 100] as [number, number] }]
   }).sort((a, b) => a.value[0] - b.value[0])
 }
 const plottedGroups = computed(() => groups.value.map(group => ({ ...group, plotted: plotted(group.points) })))
@@ -75,10 +113,11 @@ const frontier = computed(() => {
   })
 })
 const hasPlot = computed(() => plottedGroups.value.some(group => group.plotted.length) || baselinePlot.value.length > 0)
+const frontierName = '帕累托前沿'
+const baselineName = '教师基线'
 const chart = computed<EChartsOption>(() => ({
-  animationDuration: 350,
-  grid: { left: 55, right: 23, top: 35, bottom: 60 },
-  media: [{ query: { maxWidth: 420 }, option: { grid: { top: 66, left: 50, right: 16 } } }],
+  ...evaluationMotion,
+  grid: { left: 49, right: 17, top: 31, bottom: 46 },
   tooltip: {
     trigger: 'item', renderMode: 'richText', confine: true, backgroundColor: '#1c1f29', borderColor: '#475266',
     textStyle: { color: '#f4f3f2' }, formatter: params => {
@@ -87,7 +126,14 @@ const chart = computed<EChartsOption>(() => ({
       return `${item.name}\n${selectedAxis.value.label} ${cost.toFixed(2)}${selectedAxis.value.unit}\n${metricLabel.value} ${score.toFixed(2)}%`
     },
   },
-  legend: { top: 0, textStyle: { color: '#aaa9b4' } },
+  legend: {
+    top: 1, itemWidth: 15, itemHeight: 8, formatter: name => name.split(' · ')[0], textStyle: { color: '#aaa9b4', fontSize: 11 },
+    data: [
+      ...plottedGroups.value.filter(group => group.plotted.length).map(group => group.label),
+      ...(showFrontier.value && frontier.value.length ? [frontierName] : []),
+      ...(baselinePlot.value.length ? [baselineName] : []),
+    ],
+  },
   xAxis: {
     type: 'value', name: selectedAxis.value.label, nameLocation: 'middle', nameGap: 29,
     axisLabel: { color: '#aaa9b4', formatter: `{value}${selectedAxis.value.unit}` }, nameTextStyle: { color: '#aaa9b4' },
@@ -99,16 +145,19 @@ const chart = computed<EChartsOption>(() => ({
   },
   series: [
     ...plottedGroups.value.map(group => ({
-      name: group.label, type: 'line' as const, symbolSize: 7, data: group.plotted,
+      id: group.key, name: group.label, type: 'line' as const, symbol: 'circle',
+      symbolSize: (_: unknown, item: { name?: string }) => item.name === checkpointKey.value ? 11 : 8,
+      data: group.plotted,
+      emphasis: { scale: 1.45 },
       color: group.color, lineStyle: { opacity: .76, width: 2 },
     })),
-    ...(showFrontier.value && frontier.value.length ? [{
-      name: '帕累托前沿', type: 'line' as const, data: frontier.value,
-      color: '#f6c786', lineStyle: { type: 'dashed' as const, width: 1.5 }, symbolSize: 4,
-    }] : []),
-    ...(baselinePlot.value.length ? [{
-      name: '教师基线', type: 'scatter' as const, data: baselinePlot.value, symbol: 'diamond', symbolSize: 12, color: '#f6c786',
-    }] : []),
+    {
+      id: 'frontier', name: frontierName, type: 'line', data: showFrontier.value ? frontier.value : [],
+      color: '#f6c786', lineStyle: { type: 'dashed', width: 1.5 }, symbol: 'none', silent: true, z: 4,
+    },
+    {
+      id: 'baselines', name: baselineName, type: 'scatter', data: baselinePlot.value, symbol: 'diamond', symbolSize: 12, color: '#f6c786',
+    },
   ],
 }))
 </script>
@@ -129,32 +178,52 @@ const chart = computed<EChartsOption>(() => ({
       <div class="lab-curve-grid">
         <article class="lab-card lab-curve-plot">
           <div class="lab-card__header">
-            <div><h3><Activity :size="17" aria-hidden="true" /> 压缩与精度</h3><p>前沿标出当前维度下包体或保留率更低、排序精度更高的非支配点。</p></div>
+            <div><h3><Activity :size="17" aria-hidden="true" /> 压缩与精度</h3><p>悬停预览检查点，点击锁定。</p></div>
             <label class="lab-curve-frontier"><input v-model="showFrontier" type="checkbox" /> 显示前沿</label>
           </div>
-          <ChartSurface v-if="hasPlot" :option="chart" :label="`v1 和 v2 的${selectedAxis.label}与${metricLabel}曲线`" :height="365" @point="selectCheckpoint" />
+          <ChartSurface v-if="hasPlot" :option="chart" :label="`v1 和 v2 的${selectedAxis.label}与${metricLabel}曲线`" :height="267" animate-updates preview-points @point="selectCheckpoint" @point-preview="previewKey = $event" />
           <p v-else class="lab-chart-empty">当前维度暂无成对记录。</p>
           <div class="lab-curve-counts"><span v-for="group in plottedGroups" :key="group.key">{{ group.label }} <strong>{{ group.plotted.length }} 个可绘制点</strong></span></div>
         </article>
         <article class="lab-card lab-curve-point">
-          <h3><Layers3 :size="17" aria-hidden="true" /> 检查点详情</h3>
+          <div class="lab-curve-point__head">
+            <h3><Layers3 :size="17" aria-hidden="true" /> 检查点详情</h3>
+            <span v-if="checkpoint" :class="{ 'is-preview': previewKey && previewKey !== checkpointKey }">{{ previewKey && previewKey !== checkpointKey ? '预览' : '已选定' }}</span>
+          </div>
           <label class="lab-settings">训练检查点
-            <select v-model="checkpointKey" :disabled="!checkpoints.length">
+            <select v-model="checkpointKey" :disabled="!checkpoints.length" @change="previewKey = null">
               <option v-for="entry in checkpoints" :key="entry.point.model_key" :value="entry.point.model_key">{{ entry.label }}</option>
             </select>
           </label>
           <template v-if="checkpoint">
-            <p>{{ checkpoint.model_key }} · {{ checkpoint.is_online_enabled ? '可在线对照' : '离线记录' }}</p>
-            <dl class="lab-curve-facts">
-              <dt>Recall@20</dt><dd>{{ percent(checkpoint.recall20) }}</dd><dt>NDCG@20</dt><dd>{{ percent(checkpoint.ndcg20) }}</dd>
-              <dt>相对 Teacher Recall</dt><dd>{{ numberWithUnit(checkpoint.recall_vs_teacher_pct, '%', 1) }}</dd>
-              <dt>目标边 / 嵌入保留</dt><dd>{{ percent(checkpoint.target_edge_ratio, 1) }} / {{ percent(checkpoint.target_emb_ratio, 1) }}</dd>
-              <dt>实测边 / 嵌入保留</dt><dd>{{ percent(checkpoint.edge_preserve_ratio, 1) }} / {{ percent(checkpoint.emb_preserve_ratio, 1) }}</dd>
-              <dt>FP16 / FP32 包体 (MiB)</dt><dd>{{ number(checkpoint.disk_fp16_mib) }} / {{ number(checkpoint.disk_fp32_mib) }}</dd>
-              <dt>端侧稀疏物品表</dt><dd>{{ numberWithUnit(checkpoint.mobile_sparse_mib, 'MiB') }}</dd>
+            <div class="lab-curve-point__identity"><strong>{{ checkpoint.model_key }}</strong><span>{{ checkpoint.is_online_enabled ? '可在线对照' : '离线记录' }}</span></div>
+            <div class="lab-curve-gains">
+              <div>
+                <span>FP16 包体{{ sizeChange != null && sizeChange < 0 ? '增幅' : '缩减' }}</span>
+                <strong :class="{ 'is-gain': sizeChange != null && sizeChange > 0, 'is-cost': sizeChange != null && sizeChange < 0, 'is-unavailable': isTeacher || sizeChange == null }">
+                  <ArrowDownRight v-if="sizeChange != null && sizeChange > 0" :size="15" aria-hidden="true" />
+                  <ArrowUpRight v-else-if="sizeChange != null && sizeChange < 0" :size="15" aria-hidden="true" />
+                  {{ isTeacher ? '基线自身' : sizeChange == null ? '暂无对照' : percent(Math.abs(sizeChange), 1) }}
+                </strong>
+              </div>
+              <div>
+                <span>Recall@20 保留</span>
+                <strong :class="{ 'is-unavailable': isTeacher || relativeRecall == null }">{{ isTeacher ? '基线自身' : relativeRecall == null ? '暂无对照' : percent(relativeRecall, 1) }}</strong>
+              </div>
+              <small>相对 Teacher</small>
+            </div>
+            <dl class="lab-curve-quality">
+              <div :class="{ 'is-current': metric === 'recall20' }"><dt>Recall@20</dt><dd>{{ measuredPercent(checkpoint.recall20) }}</dd></div>
+              <div :class="{ 'is-current': metric === 'ndcg20' }"><dt>NDCG@20</dt><dd>{{ measuredPercent(checkpoint.ndcg20) }}</dd></div>
             </dl>
-            <a v-if="checkpoint.is_online_enabled" :href="`?model_key=${encodeURIComponent(checkpoint.model_key)}#inference`" class="button-subtle">在 A/B 中对照</a>
+            <dl class="lab-curve-facts">
+              <template v-for="fact in facts" :key="fact.label"><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></template>
+            </dl>
+            <div class="lab-curve-point__footer">
+              <a v-if="checkpoint.is_online_enabled" :href="`?model_key=${encodeURIComponent(checkpoint.model_key)}#inference`" class="button-subtle">用于在线对比</a>
+            </div>
           </template>
+          <p v-else>当前报告没有可查看的检查点。</p>
         </article>
       </div>
     </template>

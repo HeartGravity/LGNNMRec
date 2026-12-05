@@ -1,4 +1,5 @@
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import Path, Query
 from pydantic import BaseModel, Field
@@ -71,11 +72,14 @@ class DailyTuningQuery(DailyMood):
     batch: int | None = Field(None, ge=0, le=999)
 
 
-class DailyTuning(BaseModel):
+class DailyCandidates(BaseModel):
     matched_count: int
-    interaction_count: int
     candidates: list[MovieSummary]
     next_batch: int | None = None
+
+
+class DailyTuning(DailyCandidates):
+    interaction_count: int
 
 
 class DailyRequest(DailyMood):
@@ -101,7 +105,20 @@ class DailyMovie(RankedMovie):
 
 
 class DailyRecommendation(Recommendation):
+    run_id: UUID | None = None
     items: list[DailyMovie]
     candidate_count: int
     rerank_ms: float
     reserve: DailyMovie | None = None
+
+
+class DailyScore(BaseModel):
+    candidate_rank: int
+    rank_prior: float
+    genre_bonus: float
+    era_bonus: float
+    runtime_bonus: float
+    exploration_adjustment: float
+    anchor_bonus: float
+    rerank_score: float
+    popular_reserve: bool = False

@@ -16,15 +16,16 @@ FastAPI 服务使用 PostgreSQL 16 中的 MovieLens-20M 目录、扩展元数据
 
 ## 在 Windows 启动
 
-在 Windows 命令提示符（`cmd.exe`）中进入项目根目录。将下例中的 `<conda_name>` 换成实际的 Conda 环境名。已有数据的数据库可直接应用会话和测评日志权限脚本。新数据库先按 [建库与导入说明](../db/README.md) 完成阶段二。
+在 Windows 命令提示符（`cmd.exe`）中进入项目根目录。将下例中的 `<conda_name>` 换成实际的 Conda 环境名。已有数据的数据库可应用以下迁移。新数据库先按 [建库与导入说明](../db/README.md) 完成阶段二。
 
 ```bat
 set "LIGHTGNN_CONDA_ENV=<conda_name>"
 conda run -n "%LIGHTGNN_CONDA_ENV%" python -m pip install -r backend\requirements.txt
-docker compose up -d --wait postgres
+docker compose up -d --wait postgres redis
 
 docker compose exec -T postgres sh -c "PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB exec psql -X -v ON_ERROR_STOP=1 -f -" < db\migrations\001_app_sessions.sql
 docker compose exec -T postgres sh -c "PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB exec psql -X -v ON_ERROR_STOP=1 -f -" < db\migrations\002_benchmark_read.sql
+docker compose exec -T postgres sh -c "PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB exec psql -X -v ON_ERROR_STOP=1 -f -" < db\migrations\003_recommendation_runs.sql
 
 conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
@@ -38,6 +39,19 @@ docker compose exec -T postgres sh -c "PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRE
 ```
 
 服务启动后，在 Swagger 中执行 `POST /api/v1/auth/guest` 或 `POST /api/v1/auth/register`，复制 `access_token`，点击 **Authorize** 并输入令牌即可测试当前访问者的接口。 [Swagger](http://127.0.0.1:8000/docs) · [健康检查](http://127.0.0.1:8000/health)
+
+## Redis 目录缓存
+
+API 默认连接 `redis://127.0.0.1:6379/0`。可用 `LIGHTGNN_REDIS_URL` 指定其他地址，设为空值可关闭。Redis 暂不可用时，API 自动回查 PostgreSQL。
+
+| 缓存内容 | 有效时间 |
+| --- | --- |
+| 公开电影库前 10 页的浏览与筛选 | 90 秒 |
+| 首页热门影片、每日推荐的公共候选和匹配数 | 3 分钟 |
+| 影片详情 | 5 分钟 |
+| 题材列表 | 15 分钟 |
+
+用户的交互数、评分、浏览足迹、会话和个性推荐结果实时读取数据库或推理。自由文本搜索也直接查询 PostgreSQL。更新目录数据后，缓存按上述时间自然过期。
 
 ## 模型加载与推荐
 
@@ -116,7 +130,10 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 | `GET /recommendations/dataset` | 按 MovieLens `user_id` 或 `user_idx` 获取推荐，二者选一 |
 | `GET /me/recommendations` | 为当前账号、访客或已切换的 Persona 获取推荐。Persona 可用 `include_test_hits=true` 标注当前 Top 20 的 `tstMat.pkl` 命中 |
 | `GET /me/recommendations/tuning` | 读取模型目录的精确匹配数量、当前身份的去重互动影片数。传入 `batch` 时返回一批定锚电影 |
-| `POST /me/recommendations` | 读取本次题材、年代、片长、探索度和定锚影片。保留模型 Top 200 候选，以软加权重排，精确匹配不足时按原模型顺序补位，并返回候补与实际计时 |
+| `POST /me/recommendations` | 生成当次片单，保存交互快照、候选顺序和执行分析，返回 `run_id` |
+| `GET /me/recommendation-runs` | 分页获取当前账号和 Persona 的推荐记录 |
+| `GET /me/recommendation-runs/{run_id}` | 回看当次模型、阶段耗时、推理图证据和 Top-20 片单 |
+| `POST /me/recommendation-runs/{run_id}/compare` | 接收 `model_key`，复用原记录的交互与偏好快照运行另一模型 |
 | `GET /evaluation/models` · `GET /evaluation/runs` | 测评看板数据和离线运行记录 |
 | `GET /evaluation/benchmarks` | 按来源、模型、设备与协议分页读取云端和端侧实测记录 |
 | `GET /evaluation/curves` | 读取训练阶段两条剪枝曲线和教师基线，附数据库中的实时在线标记 |
@@ -137,7 +154,7 @@ conda run --no-capture-output -n "%LIGHTGNN_CONDA_ENV%" python -m backend.evalua
 - `overview.interaction_count` 为当前可见的历史或偏好记录数加浏览次数。`avg_rating` 只使用已评分影片。`rating_delta` 为用户均分减去全部 MovieLens 原始评分的均值。每个服务进程首次处理非空画像时从只读 `ratings` 计算一次全库均值并缓存，重新导入基准数据后重启进程。星级采用 0.5 分档。时间跨度同时覆盖反馈和浏览，上映年份跨度使用已知年份。
 - `genre_preferences` 每个题材分别计影片数、均分、喜欢数和不喜欢数。年代和片长分布只计已知值。片长桶为 `<=90`、`91-120`、`121-150`、`>150`。导演和演员按接触过的影片数降序、姓名升序；每人附最多三部代表作，优先喜欢、评分高的电影，再按电影 ID 排序。
 - `activity_timeline` 按 UTC 自然月统计每部影片最后一条有效历史记录及逐次浏览。`unrated_high_dwell` 只展示累计正停留、未评分且未标记不喜欢的可见影片，按总秒数降序，同值按电影 ID。
-- `mainstream_index` 是评分人数至少一万的影片占比；`strictness_index` 为 `(5 − 用户均分) / 4.5`；`genre_diversity` 为 `1 − Σ(题材次数占比²)`；`vintage_index` 是已知年份中 2000 年以前影片的占比。缺少对应样本的维度为零。经典、严选、多题材、热门四类徽章依次以 0.6、0.6、0.75、0.6 为阈值，首个命中项作为称号。
+- `mainstream_index` 是 MovieLens 评分人数至少 1,000 人的影片占比，`niche_index` 是少于 100 人的影片占比。两项都以已探索影片总数为分母。`strictness_index` 为 `(5 − 用户均分) / 4.5`，`genre_diversity` 为 `1 − Σ(题材次数占比²)`，`vintage_index` 是已知年份中 2000 年以前影片的占比。缺少对应样本的维度为零。经典、严选、多题材、热门四类徽章依次以 0.6、0.6、0.75、0.6 为阈值，首个命中项作为称号。
 
 ### 电影筛选与相似推荐
 
@@ -196,6 +213,6 @@ set "LIGHTGNN_INTEGRATION_TESTS="
 | 反馈写入与实时重算 | 部分覆盖。喜欢、评分、已看、隐藏等反馈可写入数据库。新用户再次请求推荐时按已有逐层表示聚合，Persona 则按反馈过滤既有推荐。实时局部 2-hop 教师/学生重算、全图 HTTP 压测和指标推送仍待实现。 |
 | 边剪枝与嵌入解释 | 训练图解释已覆盖。接口返回近期训练交互的双向导出权重、MovieLens 评分和题材，以及用户和推荐电影的初始嵌入。原始评分中未入训练图的电影需另作历史或去噪对照。 |
 | 基准查询、压缩曲线与端侧上报 | 服务端基准已覆盖。六个模型的 `valMat` 留出测评覆盖 129,787 名有留出交互的用户，看板提供包体、保留参数、理论 FLOPs、CPU 峰值 RSS、耗时和 Recall/NDCG@20/40。`tstMat` 选模指标单列。v1/v2 全剪枝曲线的接口、移动端上报与云端对照仍待接入。 |
-| 缓存与本机延迟目标 | 当前使用进程内模型缓存。Redis 已在 Compose 定义，推荐和元数据缓存尚未接入。40 次单路预热 PRN11 Top-20 请求实测 HTTP P50 13.51 ms、P95 19.26 ms。多模型对比已实测通过，长时间并发和 OOM 验收在集成阶段验证。 |
+| 缓存与本机延迟目标 | 模型使用进程内缓存，Redis 缓存公开目录、详情与每日推荐候选。40 次单路预热 PRN11 Top-20 请求实测 HTTP P50 13.51 ms、P95 19.26 ms。多模型对比已实测通过，长时间并发和 OOM 验收在集成阶段验证。 |
 
 阶段三额外提供了邮箱注册登录、访客会话、题材画像、显式浏览记录、按访问者隔离的 Persona 反馈、模型预热接口和离线运行历史。这些接口用于门户联调和测评复核。

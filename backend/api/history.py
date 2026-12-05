@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Response
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Response
 from psycopg import sql
 
 from ..core.authentication import CurrentSession
@@ -18,7 +20,7 @@ from ..schemas.history import (
     PreferenceWrite,
     Split,
     TimelineEntry,
-    TimelineFilter,
+    TimelineQuery,
     ViewCreate,
     ViewId,
     ViewHistoryItem,
@@ -72,14 +74,11 @@ def update_dwell(movie_id: MovieId, view_id: ViewId, body: DwellWrite, conn: Dat
 
 @history_router.get("/history/timeline")
 def history_timeline(
-    conn: Database, session: CurrentSession, filter: TimelineFilter = "all",
-    page: PageNumber = 1, page_size: PageSize = 20,
+    conn: Database, session: CurrentSession, query: Annotated[TimelineQuery, Query()],
 ) -> Page[TimelineEntry]:
-    rows, total = timeline_page(
-        conn, session.user.app_user_id, session.persona_id, filter, page_size, (page - 1) * page_size,
-    )
+    rows, total = timeline_page(conn, session.user.app_user_id, session.persona_id, query)
     items = [TimelineEntry(movie=MovieSummary.model_validate(row), **row) for row in rows]
-    return Page[TimelineEntry](items=items, page=page, page_size=page_size, total=total)
+    return Page[TimelineEntry](items=items, page=query.page, page_size=query.page_size, total=total)
 
 
 @history_router.get("/history/views")
